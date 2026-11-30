@@ -31,7 +31,7 @@ from ..tdx.uefi import (
     EFI_IMAGE_SECURITY_DATABASE_GUID,
     compute_variable_digest,
 )
-from . import pcialloc, qemu, smbios, tdhob
+from . import builds, pcialloc, qemu, smbios, tdhob
 from .cmdline import kernel_cmdline
 from .config import KataConfig
 from .ovmf import boot_manager_menu_option
@@ -154,7 +154,12 @@ def rtmr1_digests(kernel: bytes) -> list[bytes]:
 
 
 def rtmr2_digests(cmdline: str) -> list[bytes]:
-    """OVMF's QemuKernelLoaderFsDxe measures the command line as UTF-16, NUL included."""
+    """The kernel's EFI stub measures its LoadOptions into PCR 9 (RTMR[2]).
+
+    OVMF's GenericQemuLoadImageLib passes the fw_cfg command line as UTF-16
+    LoadOptions, NUL included, and measures nothing itself. The stub logs it as
+    EV_EVENT_TAG ``LOADED_IMAGE::LoadOptions`` (efi-stub-helper.c).
+    """
     return [hashlib.sha384((cmdline + "\0").encode("utf-16-le")).digest()]
 
 
@@ -165,10 +170,15 @@ def compute(
     initdata: Path | bytes | None = None,
     qemu_wrapper: Sequence[str] = (),
 ) -> KataTdxRegisters:
+    builds.check_ovmf(cfg.firmware)
     if cfg.initrd:
         raise NotImplementedError(
             "initrd boots measure an extra RTMR[2] event that is not modelled"
         )
+    if guest.vcpus < 2:
+        # QEMU sets CPUID.1:EDX HTT, copied into SMBIOS type 4, only above one
+        # vCPU; the platform file's value has it set and no 1-vCPU TD was checked.
+        raise NotImplementedError("1-vCPU guests are not modelled")
     firmware = Path(cfg.firmware).read_bytes()
     kernel = Path(cfg.kernel).read_bytes()
     return KataTdxRegisters(

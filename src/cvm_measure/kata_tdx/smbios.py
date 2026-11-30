@@ -115,10 +115,10 @@ def _split(table: bytes) -> list[bytes]:
     return out
 
 
-def ovmf_table(qemu: bytes) -> bytes:
+def ovmf_table(tables: bytes) -> bytes:
     """The table SmbiosDxe publishes from QEMU's etc/smbios/smbios-tables."""
     records = []
-    for rec in _split(qemu):
+    for rec in _split(tables):
         if rec[0] == 127:
             break
         records.append(rec)
@@ -146,7 +146,7 @@ def _filter(record: bytes) -> bytes:
     return bytes(rec)
 
 
-def handoff_digest(qemu: bytes) -> bytes:
+def handoff_digest(tables: bytes) -> bytes:
     return hashlib.sha384(
-        b"".join(_filter(r) for r in _split(ovmf_table(qemu)))
+        b"".join(_filter(r) for r in _split(ovmf_table(tables)))
     ).digest()

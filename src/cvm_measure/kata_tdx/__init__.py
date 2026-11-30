@@ -12,4 +12,29 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Kata Containers pod VMs on Intel TDX: registers from the Kata release artifacts."""
+"""cvm_measure.kata_tdx -- Kata Containers pod VMs on Intel TDX.
+
+Public API:
+    compute()        -- compute MRTD, MRCONFIGID and RTMR[0-3] for one VM size
+    Guest            -- the VM size Kata gives QEMU and its GPU count
+    load_config()    -- load a Kata runtime-rs configuration and its drop-ins
+    load_platform()  -- load a host facts file from platforms/
+"""
+
+from __future__ import annotations
+
+from .builds import UnsupportedBuild
+from .config import KataConfig, load_config
+from .platform import Platform, load_platform
+from .registers import Guest, KataTdxRegisters, compute
+
+__all__ = [
+    "Guest",
+    "KataConfig",
+    "KataTdxRegisters",
+    "Platform",
+    "UnsupportedBuild",
+    "compute",
+    "load_config",
+    "load_platform",
+]

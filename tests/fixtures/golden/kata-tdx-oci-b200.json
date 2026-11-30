@@ -1,6 +1,6 @@
 {
   "_comment": "Kata 4.4.0 (kata-static-4.4.0-amd64 with the nvidia-gpu kernel and rootfs images) on oke-us-phx-1-cc-prod, runtime-rs configuration-qemu-nvidia-gpu-tdx-runtime-rs.toml plus fixtures/kata-tdx/config.d. Registers come from Trustee claims of pods with one, two and four B200s, from the CCEL of a small one-GPU probe pod (3 vCPUs, 4.5 GiB), and from the TD quotes and CCELs of nine probe pods sized to cover 0 to 8 GPUs, 2 to 195 vCPUs and 2.5 GiB to 2 TiB, with vcpus and memory_mib read from each guest's SMBIOS tables; events are single digests from the same boots, so each input is pinned and not only the folded register. vcpus and memory_mib are what Kata passed QEMU.",
-  "platform": "oci-bm-gpu-b200-emr",
+  "platform": "oci-bm-gpu-b200-emr-c06f2",
   "artifacts_sha384": {
     "opt/kata/share/ovmf/OVMF.inteltdx.fd": "795ae36b475559b7a70cc8ae679e7f4e0e910949f0eea6030bf62d1f13a906556ea038b15186316d930624474788b1a4",
     "opt/kata/share/kata-containers/vmlinuz-6.18.62-211-nvidia-gpu": "f2f88fc3003a72d56d3c2a15513f089eaa18dae6ba4ee090010fde46ebd11ae6ab23f21f56d471f0eded4d0df465ff20",

@@ -17,6 +17,10 @@
 Kata reads ``config.d/*.toml`` next to the configuration file in name order and
 merges each over the base, so a host's drop-ins change what is measured just
 as the release configuration does.
+
+Every artifact Kata boots lives under ``/opt/kata``, so paths are resolved
+under a stand-in for that directory, such as an extracted kata-static tarball's
+``opt/kata``.
 """
 
 from __future__ import annotations
@@ -28,6 +32,8 @@ from typing import Any
 
 if sys.version_info >= (3, 11):
     import tomllib
+
+KATA_PREFIX = Path("/opt/kata")
 
 
 @dataclass(frozen=True)
@@ -62,6 +68,7 @@ class KataConfig:
     entropy_source: str
     extensions: tuple[Extension, ...]
     agent: dict[str, Any]
+    drop_ins: tuple[Path, ...]
 
 
 def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
@@ -83,18 +90,18 @@ def _load_toml(path: Path) -> dict[str, Any]:
     )
 
 
-def load_config(path: str | Path, root: str | Path = "/") -> KataConfig:
+def load_config(path: str | Path, kata_dir: str | Path = KATA_PREFIX) -> KataConfig:
     """Load a Kata configuration and its drop-ins.
 
-    Absolute paths in the configuration are resolved under ``root``, so an
-    extracted release tarball can stand in for the host's ``/``.
+    Artifact paths must be under ``/opt/kata`` and are resolved under
+    ``kata_dir``; anything else raises.
     """
     path = Path(path)
     data = _load_toml(path)
-    drop_ins = path.parent / "config.d"
-    if drop_ins.is_dir():
-        for drop_in in sorted(drop_ins.glob("*.toml")):
-            data = _merge(data, _load_toml(drop_in))
+    drop_in_dir = path.parent / "config.d"
+    drop_ins = tuple(sorted(drop_in_dir.glob("*.toml"))) if drop_in_dir.is_dir() else ()
+    for drop_in in drop_ins:
+        data = _merge(data, _load_toml(drop_in))
 
     runtime = data.get("runtime", {})
     hv_name = runtime.get("hypervisor_name", "qemu")
@@ -103,7 +110,13 @@ def load_config(path: str | Path, root: str | Path = "/") -> KataConfig:
     agent = data.get("agent", {}).get(agent_name, {})
 
     def host(p: str) -> Path:
-        return Path(root) / p.lstrip("/")
+        try:
+            rel = Path(p).relative_to(KATA_PREFIX)
+        except ValueError:
+            raise ValueError(f"{path}: artifact path {p!r} is not under {KATA_PREFIX}")
+        if ".." in rel.parts:
+            raise ValueError(f"{path}: artifact path {p!r} leaves {KATA_PREFIX}")
+        return Path(kata_dir) / rel
 
     return KataConfig(
         qemu=host(hv["path"]),
@@ -132,4 +145,5 @@ def load_config(path: str | Path, root: str | Path = "/") -> KataConfig:
             for e in hv.get("guest_extension_images", [])
         ),
         agent=agent,
+        drop_ins=drop_ins,
     )

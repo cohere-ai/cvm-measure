@@ -24,24 +24,23 @@ not including, its end-of-list HOB.
 from __future__ import annotations
 
 import hashlib
-import struct
+import io
 
 from ..tdx.mrtd import (
-    EFI_HOB_HANDOFF_TABLE_VERSION,
-    EFI_HOB_TYPE_END_OF_HOB_LIST,
-    EFI_HOB_TYPE_HANDOFF,
-    EFI_HOB_TYPE_RESOURCE_DESCRIPTOR,
     EFI_RESOURCE_MEMORY_UNACCEPTED,
     EFI_RESOURCE_SYSTEM_MEMORY,
     GIB,
     SIZEOF_HOB_GENERIC_HEADER,
     SIZEOF_HOB_HANDOFF_INFO,
-    SIZEOF_HOB_RESOURCE_DESCRIPTOR,
     TDHOB_BASE_ATTRIBUTES,
     TDX_SECTION_TDHOB,
     TDX_SECTION_TEMPMEM,
+    GuestPhysicalRegion,
     TDXMetadataSection,
     _parse_tdx_metadata,
+    _write_end_of_hob_list,
+    _write_handoff_info,
+    _write_resource_descriptor,
 )
 
 
@@ -95,40 +94,22 @@ def td_hob(firmware: bytes, ram_bytes: int) -> tuple[int, bytes]:
         )
     base = hobs[0].memory_base
 
-    body = b"".join(
-        struct.pack(
-            "<HHI16sIIQQ",
-            EFI_HOB_TYPE_RESOURCE_DESCRIPTOR,
-            SIZEOF_HOB_RESOURCE_DESCRIPTOR,
-            0,
-            bytes(16),
+    body = io.BytesIO()
+    for addr, length, accepted in ram_entries(ram_bytes, sections):
+        _write_resource_descriptor(
+            body,
             EFI_RESOURCE_SYSTEM_MEMORY if accepted else EFI_RESOURCE_MEMORY_UNACCEPTED,
             TDHOB_BASE_ATTRIBUTES,
-            addr,
-            length,
+            GuestPhysicalRegion(addr, length),
         )
-        for addr, length, accepted in ram_entries(ram_bytes, sections)
-    )
-    end = struct.pack(
-        "<HHI", EFI_HOB_TYPE_END_OF_HOB_LIST, SIZEOF_HOB_GENERIC_HEADER, 0
-    )
-    end_of_list = base + SIZEOF_HOB_HANDOFF_INFO + len(body) + len(end)
-    phit = struct.pack(
-        "<HHIIIQQQQQ",
-        EFI_HOB_TYPE_HANDOFF,
-        SIZEOF_HOB_HANDOFF_INFO,
-        0,
-        EFI_HOB_HANDOFF_TABLE_VERSION,
-        0,
-        0,
-        0,
-        0,
-        0,
-        end_of_list,
-    )
-    if len(phit) + len(body) + len(end) > hobs[0].memory_size:
+    _write_end_of_hob_list(body)
+    hob = io.BytesIO()
+    # tdvf_hob_create sets EfiEndOfHobList after appending the end-of-list HOB.
+    _write_handoff_info(hob, base + SIZEOF_HOB_HANDOFF_INFO + body.tell())
+    hob.write(body.getvalue())
+    if hob.tell() > hobs[0].memory_size:
         raise ValueError("TD HOB does not fit its TDVF section")
-    return base, phit + body + end
+    return base, hob.getvalue()
 
 
 def tdx_table_digest(firmware: bytes, ram_bytes: int) -> bytes:

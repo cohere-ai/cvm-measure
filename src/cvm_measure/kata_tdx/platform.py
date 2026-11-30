@@ -20,9 +20,12 @@ places the GPUs' BARs in it. The same Kata release therefore measures
 differently on a different CPU or GPU, so these values live in a small JSON
 file per host type rather than in code.
 
+Files are named by CPU identity (the CPUID.01H:EAX signature), because a cloud
+machine type can mix CPU models or steppings and each gets its own RTMR[0].
+
 Example:
     {
-      "name": "oci-bm-gpu-b200-emr",
+      "name": "oci-bm-gpu-b200-emr-c06f2",
       "cpuid_1_eax": "0x000c06f2",
       "cpuid_1_edx": "0x1fa9fbff",
       "phys_bits": 52,

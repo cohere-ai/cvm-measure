@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import struct
 import sys
@@ -24,7 +25,7 @@ from typing import Any
 
 import pytest
 
-from cvm_measure.kata_tdx import qemu, smbios
+from cvm_measure.kata_tdx import builds, qemu, smbios
 from cvm_measure.kata_tdx.platform import load_platform
 
 from .conftest import FIXTURES_DIR
@@ -35,9 +36,9 @@ SMBIOS_1GPU_3CPU = FIXTURES_DIR / "kata-tdx" / "smbios-tables-1gpu-3cpu.bin"
 _CONFIG = """\
 [hypervisor.qemu]
 path = "/opt/kata/bin/qemu"
-firmware = "/ovmf.fd"
-kernel = "/vmlinuz"
-image = "/rootfs.img"
+firmware = "/opt/kata/ovmf.fd"
+kernel = "/opt/kata/vmlinuz"
+image = "/opt/kata/rootfs.img"
 vm_rootfs_driver = "virtio-blk-pci"
 block_device_driver = "{block}"
 shared_fs = "none"
@@ -47,10 +48,10 @@ cold_plug_vfio = "root-port"
 pcie_root_port = 8
 [[hypervisor.qemu.guest_extension_images]]
 name = "gpu"
-path = "/gpu.img"
+path = "/opt/kata/gpu.img"
 [[hypervisor.qemu.guest_extension_images]]
 name = "coco"
-path = "/coco.img"
+path = "/opt/kata/coco.img"
 """
 
 
@@ -59,7 +60,7 @@ def _config(tmp_path: Path, block: str = "virtio-scsi") -> Any:
 
     path = tmp_path / "configuration.toml"
     path.write_text(_CONFIG.format(block=block))
-    return load_config(path, root=tmp_path)
+    return load_config(path, kata_dir=tmp_path)
 
 
 def _devices(argv: list[str]) -> list[str]:
@@ -87,9 +88,7 @@ class TestKataArgv:
         assert devices[-1] == "virtio-serial-pci,id=serial0"
         assert argv[argv.index("-cpu") + 1] == "max,phys-bits=46,vendor=GenuineIntel"
         assert argv[argv.index("-bios") + 1] == str(tmp_path / "ovmf.fd")
-        assert argv[argv.index("-L") + 1] == str(
-            tmp_path / "opt/kata/share/kata-qemu/qemu"
-        )
+        assert argv[argv.index("-L") + 1] == str(tmp_path / "share/kata-qemu/qemu")
         assert qemu.root_bus_virtio_bars(cfg) == [16 << 10] * 8
 
     def test_unmodelled_layout(self, tmp_path: Path) -> None:
@@ -105,12 +104,23 @@ class TestKataArgv:
             qemu.kata_argv(_config(tmp_path), Guest(4, 8192, 9), 46)
 
 
+def _supported(
+    monkeypatch: pytest.MonkeyPatch, table: str, path: Path, data: bytes
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    monkeypatch.setitem(
+        getattr(builds, table), hashlib.sha384(data).hexdigest(), "test build"
+    )
+
+
 @needs_tomllib
 def test_read_fw_cfg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from cvm_measure.kata_tdx.registers import Guest
 
     state = tmp_path / "state.json"
     monkeypatch.setenv("FAKE_QTEST_STATE", str(state))
+    _supported(monkeypatch, "QEMU", tmp_path / "bin" / "qemu", b"fake qemu")
     start, end = 0x3800_0000_0000, 0x3880_0002_0000
     blobs = qemu.read_fw_cfg(
         _config(tmp_path),
@@ -137,6 +147,45 @@ def test_read_fw_cfg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert root_port[0x04] & 0x2 and serial[0x04] & 0x2
     assert struct.unpack_from("<I", lpc, 0x40)[0] & 0xFF80 == 0x600
     assert struct.unpack_from("<I", config[0], 0x60)[0] == 0xE000_0001
+
+
+@needs_tomllib
+def test_unsupported_qemu_never_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cvm_measure.kata_tdx.registers import Guest
+
+    state = tmp_path / "state.json"
+    monkeypatch.setenv("FAKE_QTEST_STATE", str(state))
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "qemu").write_bytes(b"tampered qemu")
+    with pytest.raises(builds.UnsupportedBuild, match="unsupported QEMU build"):
+        qemu.read_fw_cfg(
+            _config(tmp_path),
+            Guest(vcpus=3, memory_mib=4608, gpus=1),
+            hole64=(0x3800_0000_0000, 0x3880_0002_0000),
+            phys_bits=46,
+            names=tuple(FILES),
+            wrapper=[sys.executable, str(Path(__file__).parent / "fake_qtest.py")],
+        )
+    assert not state.exists()
+
+
+@needs_tomllib
+class TestCompute:
+    def test_unsupported_ovmf(self, tmp_path: Path) -> None:
+        from cvm_measure.kata_tdx.registers import Guest, compute
+
+        (tmp_path / "ovmf.fd").write_bytes(b"tampered ovmf")
+        with pytest.raises(builds.UnsupportedBuild, match="unsupported OVMF build"):
+            compute(_config(tmp_path), load_platform(PLATFORM), Guest(4, 8192, 1))
+
+    def test_one_vcpu(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        from cvm_measure.kata_tdx.registers import Guest, compute
+
+        _supported(monkeypatch, "OVMF", tmp_path / "ovmf.fd", b"fake ovmf")
+        with pytest.raises(NotImplementedError, match="1-vCPU"):
+            compute(_config(tmp_path), load_platform(PLATFORM), Guest(1, 8192, 1))
 
 
 class TestSmbios:

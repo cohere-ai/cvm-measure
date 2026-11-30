@@ -21,8 +21,8 @@ Usage:
     cvm-measure tdx extract-baseline --ccel ccel.bin --machine-type a3-highgpu-1g -o baseline.json
     cvm-measure tdx extract-baseline --ccel ccel.bin --machine-type a3-highgpu-1g --firmware-sha384 abc...def
     cvm-measure tdx replay --ccel ccel.bin
-    cvm-measure kata-tdx --config configuration-qemu-nvidia-gpu-tdx-runtime-rs.toml --root kata-static \
-        --platform platforms/oci-bm-gpu-b200-emr.json --vcpus 27 --memory-mib 396032 --gpus 1 --initdata initdata.toml
+    cvm-measure kata-tdx --kata-config configuration-qemu-nvidia-gpu-tdx-runtime-rs.toml --kata-dir kata-static/opt/kata \
+        --platform platforms/oci-bm-gpu-b200-emr-c06f2.json --vcpus 27 --memory-mib 396032 --gpus 1 --initdata initdata.toml
     cvm-measure azure-snp --disk disk.raw
     cvm-measure azure-snp --disk disk.raw --initdata initdata.toml --output-format json
     cvm-measure azure-snp replay --eventlog binary_bios_measurements.bin
@@ -126,7 +126,9 @@ def main(argv: list[str] | None = None) -> None:
     )
 
     # -- kata-tdx --------------------------------------------------------------
-    kata_parser = sub.add_parser("kata-tdx", help="Kata Containers pod VM on Intel TDX")
+    kata_parser = sub.add_parser(
+        "kata-tdx", help="Kata Containers pod VM on Intel TDX (Python 3.11+)"
+    )
     _add_kata_tdx_args(kata_parser)
 
     # -- azure-snp -------------------------------------------------------------
@@ -226,16 +228,23 @@ def _add_compute_args(parser: argparse.ArgumentParser) -> None:
 
 def _add_kata_tdx_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
-        "--config",
+        "--kata-config",
         required=True,
         type=Path,
-        help="Kata runtime-rs configuration TOML; config.d/*.toml beside it is merged in name order",
+        help=(
+            "Kata runtime-rs configuration TOML; config.d/*.toml beside it is merged "
+            "in name order and the merged files are listed on stderr"
+        ),
     )
     parser.add_argument(
-        "--root",
+        "--kata-dir",
         type=Path,
-        default=Path("/"),
-        help="Directory the config's absolute artifact paths resolve under, e.g. an extracted kata-static tarball (default: /)",
+        default=Path("/opt/kata"),
+        help=(
+            "Directory standing in for /opt/kata, e.g. an extracted kata-static "
+            "tarball's opt/kata; every artifact path in the config must be under "
+            "/opt/kata (default: /opt/kata)"
+        ),
     )
     parser.add_argument(
         "--platform",
@@ -244,13 +253,16 @@ def _add_kata_tdx_args(parser: argparse.ArgumentParser) -> None:
         help="Host platform JSON (see platforms/)",
     )
     parser.add_argument(
-        "--vcpus", required=True, type=int, help="vCPUs Kata gives QEMU (-smp)"
+        "--vcpus",
+        required=True,
+        type=int,
+        help="vCPUs Kata gives QEMU (-smp), not the pod's CPU limit",
     )
     parser.add_argument(
         "--memory-mib",
         required=True,
         type=int,
-        help="Memory Kata gives QEMU (-m), in MiB",
+        help="Memory Kata gives QEMU (-m), in MiB, not the pod's memory limit",
     )
     parser.add_argument(
         "--gpus",
@@ -262,7 +274,11 @@ def _add_kata_tdx_args(parser: argparse.ArgumentParser) -> None:
         "--initdata",
         type=Path,
         default=None,
-        help="Path to initdata TOML; MRCONFIGID is computed from it",
+        help=(
+            "Path to the initdata TOML the pod boots with, its own or the "
+            "configuration's default; MRCONFIGID is computed from it. Without "
+            "it MRCONFIGID is all zeros"
+        ),
     )
     parser.add_argument(
         "--qemu-wrapper",
@@ -284,21 +300,29 @@ def _add_kata_tdx_args(parser: argparse.ArgumentParser) -> None:
 def _cmd_kata_tdx(args: argparse.Namespace) -> None:
     import shlex
 
-    from .kata_tdx.config import load_config
-    from .kata_tdx.platform import load_platform
-    from .kata_tdx.registers import Guest, compute
+    from .kata_tdx import Guest, UnsupportedBuild, compute, load_config, load_platform
 
-    _require_file(args.config, "--config")
+    if sys.version_info < (3, 11):
+        print("error: kata-tdx needs Python 3.11 or newer (tomllib)", file=sys.stderr)
+        sys.exit(1)
+    _require_file(args.kata_config, "--kata-config")
     _require_file(args.platform, "--platform")
     if args.initdata is not None:
         _require_file(args.initdata, "--initdata")
-    regs = compute(
-        load_config(args.config, root=args.root),
-        load_platform(args.platform),
-        Guest(vcpus=args.vcpus, memory_mib=args.memory_mib, gpus=args.gpus),
-        initdata=args.initdata,
-        qemu_wrapper=shlex.split(args.qemu_wrapper),
-    )
+    try:
+        cfg = load_config(args.kata_config, kata_dir=args.kata_dir)
+        for drop_in in cfg.drop_ins:
+            print(f"Merged drop-in: {drop_in}", file=sys.stderr)
+        regs = compute(
+            cfg,
+            load_platform(args.platform),
+            Guest(vcpus=args.vcpus, memory_mib=args.memory_mib, gpus=args.gpus),
+            initdata=args.initdata,
+            qemu_wrapper=shlex.split(args.qemu_wrapper),
+        )
+    except (UnsupportedBuild, NotImplementedError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        sys.exit(1)
     _output_registers(regs.as_dict(), args.output_format)
 
 

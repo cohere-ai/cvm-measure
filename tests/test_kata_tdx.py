@@ -15,8 +15,10 @@
 """Kata TDX registers against a live oke-us-phx-1-cc-prod pod VM.
 
 Tests that read Kata release artifacts need KATA_TDX_ROOT set to a directory
-holding the extracted kata-static tarballs (the ``opt/kata`` tree) whose
-digests are recorded in the golden file. Tests that run its QEMU need a
+holding the extracted kata-static 4.4.0 tarball (the ``opt/kata`` tree), which
+covers MRTD and RTMR[0]. The full-register test also needs the kernel and
+rootfs rebuilt for the 620 driver extracted over it, and skips otherwise.
+Tests that run its QEMU need a
 linux/amd64 host, or KATA_TDX_QEMU_WRAPPER set to a command prefix that runs
 the binary at the same path, for example
 ``docker run --rm -i --platform linux/amd64 -v /data/kata:/data/kata:ro ubuntu:24.04``.
@@ -43,10 +45,13 @@ from cvm_measure.kata_tdx.platform import Platform, load_platform
 from .conftest import FIXTURES_DIR
 
 REPO = Path(__file__).parent.parent
-PLATFORM = REPO / "platforms" / "oci-bm-gpu-b200-emr.json"
+PLATFORM = REPO / "platforms" / "oci-bm-gpu-b200-emr-c06f2.json"
 GOLDEN = json.loads((FIXTURES_DIR / "golden" / "kata-tdx-oci-b200.json").read_text())
 SHAPES = GOLDEN["shapes"]
 RELEASE_CONFIG = "opt/kata/share/defaults/kata-containers/runtime-rs/configuration-qemu-nvidia-gpu-tdx-runtime-rs.toml"
+OVMF = "opt/kata/share/ovmf/OVMF.inteltdx.fd"
+QEMU = "opt/kata/bin/qemu-system-x86_64-tdx-experimental"
+KERNEL = "opt/kata/share/kata-containers/vmlinuz-6.18.62-211-nvidia-gpu"
 B200_HOLE64_END = {
     0: 0x3840_0002_0000,
     1: 0x3880_0002_0000,
@@ -69,18 +74,31 @@ def platform() -> Platform:
     return load_platform(PLATFORM)
 
 
+def _matches_golden(root: Path, rel: str) -> bool:
+    digest = GOLDEN["artifacts_sha384"][rel]
+    return hashlib.sha384((root / rel).read_bytes()).hexdigest() == digest
+
+
 @pytest.fixture(scope="module")
 def kata_root() -> Path:
+    """The kata-static release: OVMF and QEMU, which MRTD and RTMR[0] depend on."""
     root = os.environ.get("KATA_TDX_ROOT", "")
     if not root:
         pytest.skip("KATA_TDX_ROOT is not set")
     path = Path(root)
-    for rel, digest in GOLDEN["artifacts_sha384"].items():
-        if hashlib.sha384((path / rel).read_bytes()).hexdigest() != digest:
+    for rel in (OVMF, QEMU):
+        if not _matches_golden(path, rel):
             pytest.fail(
                 f"{path / rel} is not the artifact the golden values were measured with"
             )
     return path
+
+
+@pytest.fixture(scope="module")
+def nvidia_620_kernel(kata_root: Path) -> None:
+    """RTMR[1] and RTMR[2] need the kernel and rootfs rebuilt for the 620 driver."""
+    if not _matches_golden(kata_root, KERNEL):
+        pytest.skip(f"{KERNEL} is the release's, not the 620-driver rebuild")
 
 
 @pytest.fixture(scope="module")
@@ -149,6 +167,13 @@ def test_hole64(shape: dict[str, Any], platform: Platform) -> None:
     )
 
 
+def test_golden_mrconfigid() -> None:
+    from cvm_measure.tdx.initdata import compute_digest
+
+    initdata = FIXTURES_DIR / "initdata" / GOLDEN["initdata"]
+    assert compute_digest(initdata).hex() == GOLDEN["mrconfigid"]
+
+
 def test_phys_bits_capped_by_guest_phys_bits() -> None:
     assert pcialloc.ovmf_phys_bits(52, 40) == 40
     assert pcialloc.ovmf_phys_bits(52, 0, page_1g=False) == 40
@@ -166,8 +191,8 @@ class TestCmdline:
         (tmp_path / "rootfs.img").write_bytes(bytes(mbr))
         config = tmp_path / "configuration.toml"
         config.write_text(
-            '[hypervisor.qemu]\npath = "/qemu"\nfirmware = "/ovmf.fd"\nkernel = "/vmlinuz"\n'
-            'image = "/rootfs.img"\nrootfs_type = "erofs"\nvm_rootfs_driver = "virtio-blk-pci"\n'
+            '[hypervisor.qemu]\npath = "/opt/kata/qemu"\nfirmware = "/opt/kata/ovmf.fd"\nkernel = "/opt/kata/vmlinuz"\n'
+            'image = "/opt/kata/rootfs.img"\nrootfs_type = "erofs"\nvm_rootfs_driver = "virtio-blk-pci"\n'
             'kernel_params = "pci=realloc"\ndisable_guest_selinux = true\n'
             'kernel_verity_params = "root_hash=ab,salt=cd,data_blocks=8,data_block_size=4096,hash_block_size=4096"\n'
             "[agent.kata]\nlaunch_process_timeout = 15\n" + extra
@@ -178,7 +203,7 @@ class TestCmdline:
         from cvm_measure.kata_tdx.cmdline import kernel_cmdline
         from cvm_measure.kata_tdx.config import load_config
 
-        cfg = load_config(self._config(tmp_path), root=tmp_path)
+        cfg = load_config(self._config(tmp_path), kata_dir=tmp_path)
         assert kernel_cmdline(cfg) == (
             "reboot=k panic=1 systemd.unit=kata-containers.target systemd.mask=systemd-networkd.service "
             "systemd.mask=systemd-networkd.socket "
@@ -197,9 +222,37 @@ class TestCmdline:
         (tmp_path / "config.d" / "50-x.toml").write_text(
             '[hypervisor.qemu]\nkernel_params = "nvrc.smi.srs=1"\n'
         )
-        cmdline = kernel_cmdline(load_config(config, root=tmp_path))
+        cfg = load_config(config, kata_dir=tmp_path)
+        cmdline = kernel_cmdline(cfg)
         assert " nvrc.smi.srs=1 selinux=0 " in cmdline
         assert "pci=realloc" not in cmdline
+        assert cfg.drop_ins == (tmp_path / "config.d" / "50-x.toml",)
+
+    def test_extension_verity_params(self, tmp_path: Path) -> None:
+        from cvm_measure.kata_tdx.cmdline import kernel_cmdline
+        from cvm_measure.kata_tdx.config import load_config
+
+        config = self._config(
+            tmp_path,
+            "[[hypervisor.qemu.guest_extension_images]]\n"
+            'name = "gpu"\npath = "/opt/kata/gpu.img"\n'
+            'verity_params = "root_hash=ef,salt=01,data_blocks=4,data_block_size=4096,hash_block_size=4096"\n',
+        )
+        assert kernel_cmdline(load_config(config, kata_dir=tmp_path)).endswith(
+            " selinux=0 kata.extension.gpu.verity_params=root_hash=ef,salt=01,"
+            "data_blocks=4,data_block_size=4096,hash_block_size=4096 console=hvc0"
+        )
+
+    @pytest.mark.parametrize("path", ["/usr/bin/qemu", "/opt/kata/../etc/qemu"])
+    def test_artifact_outside_opt_kata(self, tmp_path: Path, path: str) -> None:
+        from cvm_measure.kata_tdx.config import load_config
+
+        config = self._config(tmp_path)
+        config.write_text(
+            config.read_text().replace('path = "/opt/kata/qemu"', f'path = "{path}"')
+        )
+        with pytest.raises(ValueError, match="/opt/kata"):
+            load_config(config, kata_dir=tmp_path)
 
     def test_initrd_unsupported(self, tmp_path: Path) -> None:
         from cvm_measure.kata_tdx.cmdline import kernel_cmdline
@@ -208,11 +261,12 @@ class TestCmdline:
         config = self._config(tmp_path)
         config.write_text(
             config.read_text().replace(
-                'image = "/rootfs.img"', 'image = "/rootfs.img"\ninitrd = "/initrd"'
+                'image = "/opt/kata/rootfs.img"',
+                'image = "/opt/kata/rootfs.img"\ninitrd = "/opt/kata/initrd"',
             )
         )
         with pytest.raises(NotImplementedError):
-            kernel_cmdline(load_config(config, root=tmp_path))
+            kernel_cmdline(load_config(config, kata_dir=tmp_path))
 
 
 # -- Kata release artifacts ------------------------------------------------------
@@ -229,7 +283,7 @@ def test_rtmr0_events(
     from cvm_measure.kata_tdx.config import load_config
     from cvm_measure.kata_tdx.registers import Guest, rtmr0_digests
 
-    cfg = load_config(kata_config, root=kata_root)
+    cfg = load_config(kata_config, kata_dir=kata_root / "opt/kata")
     digests = rtmr0_digests(
         cfg,
         platform,
@@ -255,7 +309,7 @@ def test_e820_matches_qemu(
     from cvm_measure.kata_tdx.config import load_config
     from cvm_measure.kata_tdx.registers import Guest
 
-    cfg = load_config(kata_config, root=kata_root)
+    cfg = load_config(kata_config, kata_dir=kata_root / "opt/kata")
     raw = qemu.read_fw_cfg(
         cfg,
         Guest(vcpus=4, memory_mib=memory_mib, gpus=1),
@@ -276,7 +330,7 @@ def test_smbios_30_entry_point_unmodelled(
     from cvm_measure.kata_tdx.config import load_config
     from cvm_measure.kata_tdx.registers import Guest, rtmr0_digests
 
-    cfg = load_config(kata_config, root=kata_root)
+    cfg = load_config(kata_config, kata_dir=kata_root / "opt/kata")
     with pytest.raises(NotImplementedError, match="SMBIOS 3.0"):
         rtmr0_digests(
             cfg,
@@ -292,6 +346,7 @@ def test_registers(
     shape: dict[str, Any],
     kata_config: Path,
     kata_root: Path,
+    nvidia_620_kernel: None,
     platform: Platform,
     qemu_wrapper: list[str],
 ) -> None:
@@ -299,7 +354,7 @@ def test_registers(
     from cvm_measure.kata_tdx.registers import Guest, compute
 
     regs = compute(
-        load_config(kata_config, root=kata_root),
+        load_config(kata_config, kata_dir=kata_root / "opt/kata"),
         platform,
         Guest(shape["vcpus"], shape["memory_mib"], shape["gpus"]),
         initdata=FIXTURES_DIR / "initdata" / GOLDEN["initdata"],
@@ -380,7 +435,7 @@ def test_input_changes_only_its_events(
     from cvm_measure.kata_tdx.config import load_config
     from cvm_measure.kata_tdx.registers import Guest, rtmr0_digests
 
-    cfg = load_config(kata_config, root=kata_root)
+    cfg = load_config(kata_config, kata_dir=kata_root / "opt/kata")
     firmware = Path(cfg.firmware).read_bytes()
     base = Guest(vcpus=3, memory_mib=4608, gpus=1)
     before = rtmr0_digests(cfg, platform, base, firmware, qemu_wrapper)
@@ -408,10 +463,10 @@ def test_cli(
     main(
         [
             "kata-tdx",
-            "--config",
+            "--kata-config",
             str(kata_config),
-            "--root",
-            str(kata_root),
+            "--kata-dir",
+            str(kata_root / "opt/kata"),
             "--platform",
             str(PLATFORM),
             "--vcpus",

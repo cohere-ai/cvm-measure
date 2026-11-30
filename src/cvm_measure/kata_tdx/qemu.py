@@ -30,6 +30,8 @@ import subprocess
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from . import builds
+
 if TYPE_CHECKING:
     from .config import KataConfig
     from .registers import Guest
@@ -261,6 +263,7 @@ def read_fw_cfg(
     ``wrapper`` prefixes the command, for hosts that cannot run the linux/amd64
     binary directly; the artifact paths in ``cfg`` must resolve inside it.
     """
+    builds.check_qemu(cfg.qemu)
     q = _QTest([*wrapper, str(cfg.qemu)], kata_argv(cfg, guest, phys_bits))
     try:
         q.ovmf_init(hole64)
