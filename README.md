@@ -493,8 +493,7 @@ Kata Containers on Intel TDX:
   virtio-scsi, a shared filesystem, extra bridges, PCIe switch ports, or GPUs
   not cold-plugged on root ports.
 - An initrd boot.
-- 1 vCPU, where QEMU leaves out the HTT CPUID bit it copies into SMBIOS, and 255 or
-  more vCPUs, where QEMU switches to the SMBIOS 3.0 entry point.
+- 255 or more vCPUs, where QEMU switches to the SMBIOS 3.0 entry point.
 
 What can still drift silently, because it is modelled rather than read from a
 binary: the runtime-rs shim's QEMU device order (`kata_argv`), OVMF's chipset
@@ -535,10 +534,17 @@ python -m pytest tests/ -v
 
 Tests that require CCEL binary fixtures are automatically skipped if the fixture files are not present in `tests/fixtures/ccel/`.
 
-The Kata TDX tests that read release files skip unless `KATA_TDX_ROOT` points
-at an extracted kata-static 4.4.0 tarball; CI downloads it. That covers MRTD and
-RTMR[0] for 13 live TD shapes. The full-register golden also needs the
-620-driver kernel and rootfs extracted over it. Tests that run Kata's QEMU need
+The Kata TDX goldens come from live TDs on `oke-us-phx-1-cc-prod`.
+`tests/fixtures/kata-tdx/live/` holds the CCEL and TD quote of eight of them,
+each quote cut to its header and TD report, and those tests always run: the
+quote matches the goldens, the CCEL replays to the quote, and every event
+matches. Tests that read release files skip unless `KATA_TDX_ROOT` points at an
+extracted kata-static 4.4.0 tarball; CI downloads it, which computes MRTD and
+RTMR[0] for all 15 golden shapes. Our 620-driver kernel and rootfs are not
+public, so CI checks RTMR[1] and RTMR[2] from the kernel's Authenticode digest
+and the rootfs's MBR (`tests/fixtures/kata-tdx/rootfs-mbr.bin`). The
+full-register test, and the check that those fixtures match the files, need the
+kernel and rootfs extracted over the release. Tests that run Kata's QEMU need
 linux/amd64 or `KATA_TDX_QEMU_WRAPPER`, a command prefix like `--qemu-wrapper`.
 
 The Azure SEV-SNP tests are never skipped. A real 36 KB vTPM event log and the

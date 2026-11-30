@@ -41,8 +41,9 @@ jobs:
         run: pip-audit --format=json --output=pip-audit-report.json
         continue-on-error: true
 
-      # MRTD and RTMR[0] goldens run against the public release. RTMR[1] and
-      # RTMR[2] need the 620-driver kernel and rootfs, which are not public yet.
+      # The Kata TDX goldens compute MRTD and RTMR[0] from the public release.
+      # The 620-driver kernel and rootfs are not public, so RTMR[1] and RTMR[2]
+      # are checked from their fixtures (kernel digest, rootfs MBR).
       - name: Fetch kata-static 4.4.0
         env:
           KATA_STATIC_URL: https://github.com/kata-containers/kata-containers/releases/download/4.4.0/kata-static-4.4.0-amd64.tar.zst

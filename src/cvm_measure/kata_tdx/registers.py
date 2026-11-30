@@ -41,6 +41,7 @@ from .platform import Platform
 _FW_CFG_BOOTORDER = b"/rom@genroms/linuxboot_dma.bin\0"
 # fw_cfg "BootMenu": the u16 boot menu flag, off.
 _FW_CFG_BOOT_MENU = b"\0\0"
+_CPUID_1_EDX_HTT = 1 << 28
 # OVMF with no persistent variable store: BootOrder holds Boot0000 only.
 _BOOT_ORDER = b"\0\0"
 _SECURE_BOOT_VARIABLES = (
@@ -117,8 +118,12 @@ def rtmr0_digests(
         wrapper=qemu_wrapper,
     )
     smbios.check_entry_point(blobs[qemu.SMBIOS_ANCHOR])
+    edx = platform.cpuid_1_edx
+    if guest.vcpus == 1:
+        # target/i386/cpu.c sets HTT only when a package has more than one thread.
+        edx &= ~_CPUID_1_EDX_HTT
     tables = smbios.with_processor_id(
-        blobs[qemu.SMBIOS_TABLES], platform.cpuid_1_eax, platform.cpuid_1_edx
+        blobs[qemu.SMBIOS_TABLES], platform.cpuid_1_eax, edx
     )
 
     def sha384(data: bytes) -> bytes:
@@ -143,9 +148,9 @@ def rtmr0_digests(
     ]
 
 
-def rtmr1_digests(kernel: bytes) -> list[bytes]:
+def rtmr1_digests(kernel_authenticode: bytes) -> list[bytes]:
     return [
-        pe_authenticode_digest(kernel, "sha384"),
+        kernel_authenticode,
         EFI_ACTION_DIGESTS["Calling EFI Application from Boot Option"],
         SEPARATOR_DIGEST,
         EFI_ACTION_DIGESTS["Exit Boot Services Invocation"],
@@ -175,10 +180,6 @@ def compute(
         raise NotImplementedError(
             "initrd boots measure an extra RTMR[2] event that is not modelled"
         )
-    if guest.vcpus < 2:
-        # QEMU sets CPUID.1:EDX HTT, copied into SMBIOS type 4, only above one
-        # vCPU; the platform file's value has it set and no 1-vCPU TD was checked.
-        raise NotImplementedError("1-vCPU guests are not modelled")
     firmware = Path(cfg.firmware).read_bytes()
     kernel = Path(cfg.kernel).read_bytes()
     return KataTdxRegisters(
@@ -189,7 +190,9 @@ def compute(
         rtmr0=replay_digests(
             rtmr0_digests(cfg, platform, guest, firmware, qemu_wrapper)
         ).hex(),
-        rtmr1=replay_digests(rtmr1_digests(kernel)).hex(),
+        rtmr1=replay_digests(
+            rtmr1_digests(pe_authenticode_digest(kernel, "sha384"))
+        ).hex(),
         rtmr2=replay_digests(rtmr2_digests(kernel_cmdline(cfg))).hex(),
         rtmr3=bytes(SHA384_SIZE).hex(),
     )

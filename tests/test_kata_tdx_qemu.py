@@ -180,13 +180,6 @@ class TestCompute:
         with pytest.raises(builds.UnsupportedBuild, match="unsupported OVMF build"):
             compute(_config(tmp_path), load_platform(PLATFORM), Guest(4, 8192, 1))
 
-    def test_one_vcpu(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        from cvm_measure.kata_tdx.registers import Guest, compute
-
-        _supported(monkeypatch, "OVMF", tmp_path / "ovmf.fd", b"fake ovmf")
-        with pytest.raises(NotImplementedError, match="1-vCPU"):
-            compute(_config(tmp_path), load_platform(PLATFORM), Guest(1, 8192, 1))
-
 
 class TestSmbios:
     def test_handoff_digest(self) -> None:

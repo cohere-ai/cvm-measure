@@ -1,5 +1,5 @@
 {
-  "_comment": "Kata 4.4.0 (kata-static-4.4.0-amd64 with the nvidia-gpu kernel and rootfs images) on oke-us-phx-1-cc-prod, runtime-rs configuration-qemu-nvidia-gpu-tdx-runtime-rs.toml plus fixtures/kata-tdx/config.d. Registers come from Trustee claims of pods with one, two and four B200s, from the CCEL of a small one-GPU probe pod (3 vCPUs, 4.5 GiB), and from the TD quotes and CCELs of nine probe pods sized to cover 0 to 8 GPUs, 2 to 195 vCPUs and 2.5 GiB to 2 TiB, with vcpus and memory_mib read from each guest's SMBIOS tables; events are single digests from the same boots, so each input is pinned and not only the folded register. vcpus and memory_mib are what Kata passed QEMU.",
+  "_comment": "Kata 4.4.0 (kata-static-4.4.0-amd64 with the nvidia-gpu kernel and rootfs images) on oke-us-phx-1-cc-prod, runtime-rs configuration-qemu-nvidia-gpu-tdx-runtime-rs.toml plus fixtures/kata-tdx/config.d. Registers come from Trustee claims of pods with one, two and four B200s, from the CCEL of a small one-GPU probe pod (3 vCPUs, 4.5 GiB), from the TD quotes and CCELs of nine probe pods sized to cover 0 to 8 GPUs, 2 to 195 vCPUs and 2.5 GiB to 2 TiB, with vcpus and memory_mib read from each guest's SMBIOS tables, and from two 1-vCPU probe pods whose TD quotes and CCELs are in fixtures/kata-tdx/live with six recaptured shapes; events are single digests from the same boots, so each input is pinned and not only the folded register. vcpus and memory_mib are what Kata passed QEMU.",
   "platform": "oci-bm-gpu-b200-emr-c06f2",
   "artifacts_sha384": {
     "opt/kata/share/ovmf/OVMF.inteltdx.fd": "795ae36b475559b7a70cc8ae679e7f4e0e910949f0eea6030bf62d1f13a906556ea038b15186316d930624474788b1a4",
@@ -11,7 +11,22 @@
   "mrconfigid": "d37a36afcc78bf3158acdeba4f249e41e4ff517f85bc63b59016bc1379d1893df7967479bfe4b1328f2499b9a80fc272",
   "rtmr1": "d6b43e3da19a03637083812da38d29c04b6342173f326c29e83d234b7ae860f889a7c9b576063f50b98a60470e0b8c0c",
   "rtmr2": "eda3f12f8d6eb8e6805c0de09078e0a124f3a44f2672a3029b925b10add26aaef9286813111f65b36ee0659ed63032ee",
+  "kernel_pe_sha384": "8672ae1f2a909db870961e5fdda615e0371e4ef1d663f782b1e7fad8cbfe9c16c473511770f43394efe8769fe3de8860",
+  "cmdline": "reboot=k panic=1 systemd.unit=kata-containers.target systemd.mask=systemd-networkd.service systemd.mask=systemd-networkd.socket dm-mod.create=\"dm-verity,,,ro,0 45056 verity 1 PARTUUID=409ea605-01 PARTUUID=409ea605-02 4096 4096 5632 0 sha256 8db9846d4be9ef6c184962f34601b0a52091853a21da79df58b1af5f1003b801 3b6ea1e3e5fa8f221afd916cfc2ac6a04ba94bc0e0317c843911b1cc53d71f1e\" root=/dev/dm-0 rootflags=ro rootfstype=erofs dm-mod.waitfor=PARTUUID=409ea605-01,PARTUUID=409ea605-02 agent.cdh_api_timeout=50 agent.image_registry_auth=file:///run/kata-containers/shared/containers/0000000000000000000000000000000000000000000000000000000000000000-0000000000000000-registry-auth.json agent.launch_process_timeout=15 cgroup_no_v1=all pci=realloc pci=nocrs pci=assign-busses nvrc.smi.srs=1 agent.guest_components_rest_api=all selinux=0 kata.extension.gpu.verity_params=root_hash=2dfc0e6ccacd6102568c3f0e94fb060674b1fe28fac6062beead7420cb690ce9,salt=632bfd92f08582a27a469383fea7fb2eb9461818644c53aaaa98e28aea55a42b,data_blocks=100352,data_block_size=4096,hash_block_size=4096 kata.extension.coco.verity_params=root_hash=1c91ef075a201b9890a0e0ba043716ddd44a1d8e56fe9f75776dcef58e7aa595,salt=78fc9bd1f4270278d3339f52ac5bcbd58bd601968e2e72996caa0944a55930ac,data_blocks=32000,data_block_size=4096,hash_block_size=4096 console=hvc0",
   "shapes": [
+    {
+      "gpus": 0,
+      "vcpus": 1,
+      "memory_mib": 4608,
+      "rtmr0": "eb87be09228941c90fcc7746c5c28bea7dffa3efa3662b1e24d0a5ff3edfa6dce47850e852826a2311d616084afe7b25",
+      "events": {
+        "tdx_table": "3612635533f45ab63105dc0f286e0b4e08ee521fd8b9e5d9376b2574103a9a07e5aa466d5d6ef00047bd043ebfdce881",
+        "table_loader": "ecc3bc4818c6caf020543530539421508c24c02a71c7dcae1067bd082bf6c0f5bf34dcc5d78b6f61bc5f6ee366423620",
+        "rsdp": "0c48c2f3718a3d708447d381439699f0e7a79e1c2d321cf92f9c1421fed71795ad266cf10e1f423ed8e8cbef2334d933",
+        "acpi_tables": "1e676fc3b30a575202928ef1b03161dcbddd593a86d16e7cc63dd2a59f649b65a097445a6f882973e4c244cfd5f2798f",
+        "smbios": "ed96bb014bb4b8f105eee2c952db5deeb405fc1f97c324b3e7e57164c1cbb139cfa655b21fa55a3d43a0b0ee4cb9beec"
+      }
+    },
     {
       "gpus": 0,
       "vcpus": 2,
@@ -23,6 +38,19 @@
         "rsdp": "0d59628442ea7ccaf7dd5e62af657d055c13adcedf6cc6d513e8d6eed2e4c7437b5f9e353d514273596bd664739e6b14",
         "acpi_tables": "6bb44d610d2c8d4f15e9de815850ac07bf64ff079342ce72614997d95265e02bed15bd38463e934e82eb764f9dd27f64",
         "smbios": "185861eb6e4949a0143b5a728bbf1770881bb59cbb037317425d843354f1def3deab903cec42b8e93178360fe0b8f383"
+      }
+    },
+    {
+      "gpus": 1,
+      "vcpus": 1,
+      "memory_mib": 2560,
+      "rtmr0": "753eb7ef24aaa33cefc300138a7d13088be7492f74b8484f8a42709a95b21aca81ac17da9ea17f56034106c7bb6cd05d",
+      "events": {
+        "tdx_table": "e05c12e2a65d57b3ff1f70abd2ae689c7e9096558dc28122befbcecad4a9d6d4569652e5c0298ee381bee5febeecbaa6",
+        "table_loader": "087fdf2ce76e8e1f82e3eac45e67e38fa7181498d6c831728d063543117d3e4e35242edbe1eb0d72e0fec60e616845d8",
+        "rsdp": "762f05f3414a3c106751611a996cbc4c43bcb3acc390c43fd337f44965466c72c2a1ffa9fe200b0e41681c1a7c081408",
+        "acpi_tables": "1344b8e10c8e869a60760a406611965a4bb530c78b0dd50c54f535316282b99865579822f0f9dfd8507731e18df0b885",
+        "smbios": "72b33942bb6ec4995f8f95829ff407e698c60b98a8c4b7a632df5aedc840f8e4e18abb3c6a13f5b1d2b206f589f7a901"
       }
     },
     {

@@ -14,6 +14,10 @@
 
 """Kata TDX registers against a live oke-us-phx-1-cc-prod pod VM.
 
+``fixtures/kata-tdx/live`` holds the CCEL and TD quote of probe pods, the quote
+cut to its header and TD report. Those tests, and the RTMR[1] and RTMR[2]
+recipes from the golden kernel digest and command line, need no artifacts.
+
 Tests that read Kata release artifacts need KATA_TDX_ROOT set to a directory
 holding the extracted kata-static 4.4.0 tarball (the ``opt/kata`` tree), which
 covers MRTD and RTMR[0]. The full-register test also needs the kernel and
@@ -41,6 +45,10 @@ import pytest
 
 from cvm_measure.kata_tdx import pcialloc, qemu, tdhob
 from cvm_measure.kata_tdx.platform import Platform, load_platform
+from cvm_measure.kata_tdx.registers import rtmr1_digests, rtmr2_digests
+from cvm_measure.tcg import EV_EVENT_TAG, TPM_ALG_SHA384
+from cvm_measure.tdx.ccel import ParsedEventLog, parse_event_log
+from cvm_measure.tdx.rtmr import replay_digests, replay_event_log
 
 from .conftest import FIXTURES_DIR
 
@@ -48,6 +56,12 @@ REPO = Path(__file__).parent.parent
 PLATFORM = REPO / "platforms" / "oci-bm-gpu-b200-emr-c06f2.json"
 GOLDEN = json.loads((FIXTURES_DIR / "golden" / "kata-tdx-oci-b200.json").read_text())
 SHAPES = GOLDEN["shapes"]
+LIVE = FIXTURES_DIR / "kata-tdx" / "live"
+CAPTURES = json.loads((LIVE / "captures.json").read_text())
+ROOTFS_MBR = FIXTURES_DIR / "kata-tdx" / "rootfs-mbr.bin"
+# TD report offsets after the 48-byte quote header (TDX DCAP quote v4).
+_QUOTE_HEADER = 48
+_TD_REPORT = {"mrtd": 136, "mrconfigid": 184, "rtmr0": 328, "rtmr1": 376, "rtmr2": 424}
 RELEASE_CONFIG = "opt/kata/share/defaults/kata-containers/runtime-rs/configuration-qemu-nvidia-gpu-tdx-runtime-rs.toml"
 OVMF = "opt/kata/share/ovmf/OVMF.inteltdx.fd"
 QEMU = "opt/kata/bin/qemu-system-x86_64-tdx-experimental"
@@ -67,6 +81,23 @@ needs_tomllib = pytest.mark.skipif(
 
 def _shape_id(shape: dict[str, Any]) -> str:
     return f"{shape['gpus']}gpu-{shape['vcpus']}cpu"
+
+
+def _capture_id(capture: dict[str, Any]) -> str:
+    return str(capture["name"])
+
+
+def _golden_shape(capture: dict[str, Any]) -> dict[str, Any]:
+    key = (capture["gpus"], capture["vcpus"], capture["memory_mib"])
+    return next(s for s in SHAPES if (s["gpus"], s["vcpus"], s["memory_mib"]) == key)
+
+
+def _ccel(capture: dict[str, Any]) -> ParsedEventLog:
+    return parse_event_log((LIVE / f"{capture['name']}.ccel").read_bytes())
+
+
+def _sha384_events(log: ParsedEventLog, rtmr: int) -> list[str]:
+    return [e.digests[TPM_ALG_SHA384].hex() for e in log.events_for_rtmr(rtmr)]
 
 
 @pytest.fixture(scope="module")
@@ -172,6 +203,60 @@ def test_golden_mrconfigid() -> None:
 
     initdata = FIXTURES_DIR / "initdata" / GOLDEN["initdata"]
     assert compute_digest(initdata).hex() == GOLDEN["mrconfigid"]
+
+
+def test_golden_rtmr1_recipe() -> None:
+    kernel = bytes.fromhex(GOLDEN["kernel_pe_sha384"])
+    assert replay_digests(rtmr1_digests(kernel)).hex() == GOLDEN["rtmr1"]
+
+
+def test_golden_rtmr2_recipe() -> None:
+    assert replay_digests(rtmr2_digests(GOLDEN["cmdline"])).hex() == GOLDEN["rtmr2"]
+
+
+class TestLiveCapture:
+    @pytest.mark.parametrize("capture", CAPTURES, ids=_capture_id)
+    def test_quote_matches_golden(self, capture: dict[str, Any]) -> None:
+        body = (LIVE / f"{capture['name']}.td-quote-body").read_bytes()[_QUOTE_HEADER:]
+        report = {k: body[o : o + 48].hex() for k, o in _TD_REPORT.items()}
+        assert report == {
+            "mrtd": GOLDEN["mrtd"],
+            "mrconfigid": GOLDEN["mrconfigid"],
+            "rtmr0": _golden_shape(capture)["rtmr0"],
+            "rtmr1": GOLDEN["rtmr1"],
+            "rtmr2": GOLDEN["rtmr2"],
+        }
+
+    @pytest.mark.parametrize("capture", CAPTURES, ids=_capture_id)
+    def test_ccel_replays_to_quote(self, capture: dict[str, Any]) -> None:
+        body = (LIVE / f"{capture['name']}.td-quote-body").read_bytes()[_QUOTE_HEADER:]
+        replayed = replay_event_log(_ccel(capture))
+        for i in range(3):
+            o = _TD_REPORT[f"rtmr{i}"]
+            assert replayed[i] == body[o : o + 48]
+
+    @pytest.mark.parametrize("capture", CAPTURES, ids=_capture_id)
+    def test_ccel_events(self, capture: dict[str, Any]) -> None:
+        log = _ccel(capture)
+        rtmr0 = dict(zip(RTMR0_EVENTS, _sha384_events(log, 0)))
+        shape = _golden_shape(capture)
+        assert len(log.events_for_rtmr(0)) == len(RTMR0_EVENTS)
+        assert {n: rtmr0[n] for n in shape["events"]} == shape["events"]
+        kernel = bytes.fromhex(GOLDEN["kernel_pe_sha384"])
+        assert _sha384_events(log, 1) == [d.hex() for d in rtmr1_digests(kernel)]
+        (load_options,) = log.events_for_rtmr(2)
+        assert load_options.event_type == EV_EVENT_TAG
+        assert load_options.event_data.endswith(b"LOADED_IMAGE::LoadOptions\0")
+        assert _sha384_events(log, 2) == [
+            d.hex() for d in rtmr2_digests(GOLDEN["cmdline"])
+        ]
+
+    def test_cpuid_same_on_every_node(self) -> None:
+        """One 2-vCPU probe per B200 node: CPUID reaches RTMR[0] through SMBIOS."""
+        per_node = [c for c in CAPTURES if c["name"].startswith("0gpu-2cpu-")]
+        assert len(per_node) == 3
+        smbios = RTMR0_EVENTS.index("smbios")
+        assert len({_sha384_events(_ccel(c), 0)[smbios] for c in per_node}) == 1
 
 
 def test_phys_bits_capped_by_guest_phys_bits() -> None:
@@ -293,6 +378,52 @@ def test_rtmr0_events(
     )
     measured = dict(zip(RTMR0_EVENTS, (d.hex() for d in digests)))
     assert {n: measured[n] for n in shape["events"]} == shape["events"]
+
+
+@pytest.mark.parametrize("capture", CAPTURES, ids=_capture_id)
+def test_rtmr0_events_match_live_ccel(
+    capture: dict[str, Any],
+    kata_config: Path,
+    kata_root: Path,
+    platform: Platform,
+    qemu_wrapper: list[str],
+) -> None:
+    from cvm_measure.kata_tdx.config import load_config
+    from cvm_measure.kata_tdx.registers import Guest, rtmr0_digests
+
+    cfg = load_config(kata_config, kata_dir=kata_root / "opt/kata")
+    digests = rtmr0_digests(
+        cfg,
+        platform,
+        Guest(capture["vcpus"], capture["memory_mib"], capture["gpus"]),
+        Path(cfg.firmware).read_bytes(),
+        qemu_wrapper,
+    )
+    assert [d.hex() for d in digests] == _sha384_events(_ccel(capture), 0)
+
+
+def test_cmdline_from_release_config(kata_config: Path, tmp_path: Path) -> None:
+    """RTMR[2] from the release configuration and drop-ins, with the rootfs's MBR."""
+    from cvm_measure.kata_tdx.cmdline import kernel_cmdline
+    from cvm_measure.kata_tdx.config import load_config
+
+    cfg = load_config(kata_config, kata_dir=tmp_path)
+    cfg.image.parent.mkdir(parents=True)
+    cfg.image.write_bytes(ROOTFS_MBR.read_bytes())
+    assert kernel_cmdline(cfg) == GOLDEN["cmdline"]
+
+
+def test_620_artifacts_match_fixtures(
+    kata_config: Path, kata_root: Path, nvidia_620_kernel: None
+) -> None:
+    from cvm_measure.kata_tdx.config import load_config
+    from cvm_measure.tdx.pe import pe_authenticode_digest
+
+    cfg = load_config(kata_config, kata_dir=kata_root / "opt/kata")
+    kernel = pe_authenticode_digest(cfg.kernel.read_bytes(), "sha384")
+    assert kernel.hex() == GOLDEN["kernel_pe_sha384"]
+    with cfg.image.open("rb") as f:
+        assert f.read(512)[440:] == ROOTFS_MBR.read_bytes()[440:]
 
 
 # Memory on both sides of q35's 2.75 GiB lowmem rule, and past one 2 TiB SMBIOS DIMM.
