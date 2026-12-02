@@ -1,0 +1,50 @@
+[
+  {
+    "name": "0gpu-1cpu",
+    "gpus": 0,
+    "vcpus": 1,
+    "memory_mib": 4608
+  },
+  {
+    "name": "1gpu-1cpu",
+    "gpus": 1,
+    "vcpus": 1,
+    "memory_mib": 2560
+  },
+  {
+    "name": "0gpu-2cpu-a",
+    "gpus": 0,
+    "vcpus": 2,
+    "memory_mib": 4608
+  },
+  {
+    "name": "0gpu-2cpu-b",
+    "gpus": 0,
+    "vcpus": 2,
+    "memory_mib": 4608
+  },
+  {
+    "name": "0gpu-2cpu-c",
+    "gpus": 0,
+    "vcpus": 2,
+    "memory_mib": 4608
+  },
+  {
+    "name": "1gpu-3cpu",
+    "gpus": 1,
+    "vcpus": 3,
+    "memory_mib": 4608
+  },
+  {
+    "name": "2gpu-8cpu",
+    "gpus": 2,
+    "vcpus": 8,
+    "memory_mib": 2812
+  },
+  {
+    "name": "4gpu-4cpu",
+    "gpus": 4,
+    "vcpus": 4,
+    "memory_mib": 4608
+  }
+]

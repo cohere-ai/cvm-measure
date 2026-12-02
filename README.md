@@ -16,8 +16,9 @@ Compute expected confidential VM register values from published inputs, entirely
 |----------|------------|-----------|---------------|--------|
 | Intel | [TDX](https://www.intel.com/content/www/us/en/developer/tools/trust-domain-extensions/overview.html) | MRTD, RTMR[0-3] | Firmware, UKI, baseline, RAM topology | Supported |
 | AMD | [SEV-SNP](https://www.amd.com/en/developer/sev.html) on Azure | vTPM PCR 4, 5, 8, 9, 11 | Disk image | Supported |
+| Intel | TDX, [Kata Containers](https://katacontainers.io/) pod VMs on QEMU | MRTD, MRCONFIGID, RTMR[0-3] | Kata release, Kata configuration, host platform file, VM size | Supported (Kata 4.4.0) |
 
-Each platform is a subcommand, `cvm-measure tdx` and `cvm-measure azure-snp`, and the sections below are organised the same way. Azure needs no firmware and no baseline: Microsoft publishes no firmware blob, and every event in the registers above is either a TCG-defined constant or a function of the image. See [registers left alone](#azure-sev-snp-registers-left-alone) for the ones it does not compute, and why.
+Each platform is a subcommand, `cvm-measure tdx`, `cvm-measure kata-tdx` and `cvm-measure azure-snp`, and the sections below are organised the same way. `kata-tdx` needs Python 3.11 or newer, for `tomllib`. Azure needs no firmware and no baseline: Microsoft publishes no firmware blob, and every event in the registers above is either a TCG-defined constant or a function of the image. See [registers left alone](#azure-sev-snp-registers-left-alone) for the ones it does not compute, and why.
 
 ## Install
 
@@ -93,6 +94,59 @@ cvm-measure tdx replay --ccel ccel.bin
 ```
 
 Replays the CC Event Log to compute RTMR values. Useful for verifying a published CCEL against the hardware-signed attestation report.
+
+### Kata Containers on Intel TDX
+
+```bash
+cvm-measure kata-tdx \
+  --kata-config opt/kata/share/defaults/kata-containers/runtime-rs/configuration-qemu-nvidia-gpu-tdx-runtime-rs.toml \
+  --kata-dir opt/kata \
+  --platform platforms/oci-bm-gpu-b200-emr-c06f2.json \
+  --vcpus 27 --memory-mib 396032 --gpus 1 \
+  --initdata initdata.toml
+```
+
+Output:
+
+```
+mrtd:       382d7b...
+mrconfigid: 9c1f0a...
+rtmr0:      5be1c4...
+rtmr1:      a04e7d...
+rtmr2:      e3b6f2...
+rtmr3:      000000...
+```
+
+Everything comes from the Kata release and its configuration; nothing is
+captured from a running TD. Things to know:
+
+- `--kata-dir` stands in for `/opt/kata`, for example an extracted kata-static
+  tarball's `opt/kata`. Every artifact path in the configuration must be under
+  `/opt/kata`.
+- `config.d/*.toml` next to `--kata-config` is merged in name order, as Kata
+  does, and each merged file is listed on stderr. A missing or stale drop-in
+  changes RTMR[2], so check that list.
+- `--vcpus` and `--memory-mib` are what Kata gives QEMU (`-smp`, `-m`), not the
+  pod's limits. With static sandbox sizing that is the pod's CPU limits plus a
+  half, rounded up, and its memory limits plus 512 MiB. RTMR[0] depends on
+  them, so each pod size has its own RTMR[0].
+- `--platform` holds host facts no release file records: CPUID leaf 1, the
+  address width and the GPU BAR sizes. Files are named by CPU identity, because
+  one cloud machine type can mix CPU models or steppings, and each gets its own
+  RTMR[0]. Compute one RTMR[0] per platform file and pod size.
+- MRCONFIGID is all zeros without `--initdata`, following the PCR 8 convention
+  of `azure-snp`. A pod without its own initdata gets the configuration's
+  default if one is set, so pass whichever initdata the pod boots with.
+- `rtmr3` is its value at boot. The guest extends one event per pulled image
+  into RTMR[3] at runtime, so its final value depends on what the pod pulls.
+  Check those events in the event log instead; the images a pod may load are
+  pinned by the initdata's agent policy.
+- Kata's QEMU is linux/amd64. Elsewhere, pass `--qemu-wrapper`, for example
+  `'docker run --rm -i --platform linux/amd64 -v /data/kata:/data/kata:ro ubuntu:24.04'`;
+  the artifact paths must resolve to the same files inside it.
+- The rootfs and extension images are pinned through their dm-verity root
+  hashes on the command line. To tie an image file to its hash, run
+  `veritysetup verify` against the release's `root_hash_*.txt`.
 
 ### Azure SEV-SNP
 
@@ -190,6 +244,25 @@ regs = compute_all_registers(
 )
 ```
 
+### Kata Containers on Intel TDX
+
+```python
+from pathlib import Path
+from cvm_measure.kata_tdx import Guest, compute, load_config, load_platform
+
+cfg = load_config(
+    "opt/kata/share/defaults/kata-containers/runtime-rs/configuration-qemu-nvidia-gpu-tdx-runtime-rs.toml",
+    kata_dir="opt/kata",
+)
+regs = compute(
+    cfg,
+    load_platform("platforms/oci-bm-gpu-b200-emr-c06f2.json"),
+    Guest(vcpus=27, memory_mib=396032, gpus=1),
+    initdata=Path("initdata.toml"),
+)
+print(regs.mrtd, regs.mrconfigid, regs.rtmr0, regs.rtmr1, regs.rtmr2)
+```
+
 ### Azure SEV-SNP
 
 ```python
@@ -225,6 +298,17 @@ passing both is refused.
 | RTMR[1] | UKI + baseline | Boot chain: EFI actions, GPT, UKI Authenticode hash, kernel Authenticode hash |
 | RTMR[2] | UKI | OS identity: systemd-stub measured UKI sections (.linux, .osrel, .cmdline, .initrd, .uname, .sbat) |
 | RTMR[3] | initdata (optional) | CoCo initdata digest (runtime policy). Defaults to zeros if not provided |
+
+### Kata Containers on Intel TDX
+
+| Register | Inputs | Description |
+|----------|--------|-------------|
+| MRTD | OVMF | The firmware image. The same for every VM size |
+| MRCONFIGID | initdata (optional) | sha384 of the initdata, which QEMU sets when it creates the TD. Zeros if not provided |
+| RTMR[0] | OVMF, QEMU, Kata configuration, platform file, VM size | Firmware configuration: TD HOB, CFV, fw_cfg boot entries, Secure Boot variables (empty), ACPI and SMBIOS as Kata's QEMU generates them, boot variables |
+| RTMR[1] | Kernel | The kernel's Authenticode hash and the fixed boot-action events of a direct kernel boot |
+| RTMR[2] | Kata configuration, rootfs image | The kernel command line runtime-rs builds, measured by the kernel's EFI stub. Pins the rootfs and extension images through their dm-verity root hashes |
+| RTMR[3] | none | Zeros at boot; image pulls extend it at runtime |
 
 ### Azure SEV-SNP
 
@@ -399,6 +483,26 @@ Azure SEV-SNP:
   embedded NUL, which would terminate the string early for the EFI stub but not
   for this tool.
 
+Kata Containers on Intel TDX:
+
+- A QEMU or OVMF build other than the ones the models were checked against
+  (`kata_tdx/builds.py`, by sha384). QEMU is checked before it runs. Supporting
+  a new Kata release means adding its builds with goldens from a live TD.
+- An artifact path outside `/opt/kata`.
+- A Kata device layout that is not modelled: block device drivers other than
+  virtio-scsi, a shared filesystem, extra bridges, PCIe switch ports, or GPUs
+  not cold-plugged on root ports.
+- An initrd boot.
+- 255 or more vCPUs, where QEMU switches to the SMBIOS 3.0 entry point.
+
+What can still drift silently, because it is modelled rather than read from a
+binary: the runtime-rs shim's QEMU device order (`kata_argv`), OVMF's chipset
+setup (`ovmf_init`) and 64-bit PCI placement (`pcialloc`), the stand-ins for
+host-only devices (vfio GPUs and vhost-vsock become virtio-rng-pci in the same
+slot), QEMU reading only the overall 64-bit window, and the platform file's
+facts. A Kata, QEMU, OVMF or shim upgrade, or a new host type, needs a recheck
+against a live TD.
+
 ### What this tool does NOT cover
 
 These apply to both platforms. They are real attack surfaces that require separate tools and controls:
@@ -429,6 +533,19 @@ python -m pytest tests/ -v
 ```
 
 Tests that require CCEL binary fixtures are automatically skipped if the fixture files are not present in `tests/fixtures/ccel/`.
+
+The Kata TDX goldens come from live TDs on `oke-us-phx-1-cc-prod`.
+`tests/fixtures/kata-tdx/live/` holds the CCEL and TD quote of eight of them,
+each quote cut to its header and TD report, and those tests always run: the
+quote matches the goldens, the CCEL replays to the quote, and every event
+matches. Tests that read release files skip unless `KATA_TDX_ROOT` points at an
+extracted kata-static 4.4.0 tarball; CI downloads it, which computes MRTD and
+RTMR[0] for all 15 golden shapes. Our 620-driver kernel and rootfs are not
+public, so CI checks RTMR[1] and RTMR[2] from the kernel's Authenticode digest
+and the rootfs's MBR (`tests/fixtures/kata-tdx/rootfs-mbr.bin`). The
+full-register test, and the check that those fixtures match the files, need the
+kernel and rootfs extracted over the release. Tests that run Kata's QEMU need
+linux/amd64 or `KATA_TDX_QEMU_WRAPPER`, a command prefix like `--qemu-wrapper`.
 
 The Azure SEV-SNP tests are never skipped. A real 36 KB vTPM event log and the
 PCR values from the same VM's signed quote are committed under
