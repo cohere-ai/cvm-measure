@@ -120,7 +120,8 @@ def test_read_fw_cfg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     state = tmp_path / "state.json"
     monkeypatch.setenv("FAKE_QTEST_STATE", str(state))
-    _supported(monkeypatch, "QEMU", tmp_path / "bin" / "qemu", b"fake qemu")
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "qemu").write_bytes(b"fake qemu")
     start, end = 0x3800_0000_0000, 0x3880_0002_0000
     blobs = qemu.read_fw_cfg(
         _config(tmp_path),
@@ -147,28 +148,6 @@ def test_read_fw_cfg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert root_port[0x04] & 0x2 and serial[0x04] & 0x2
     assert struct.unpack_from("<I", lpc, 0x40)[0] & 0xFF80 == 0x600
     assert struct.unpack_from("<I", config[0], 0x60)[0] == 0xE000_0001
-
-
-@needs_tomllib
-def test_unsupported_qemu_never_runs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from cvm_measure.kata_tdx.registers import Guest
-
-    state = tmp_path / "state.json"
-    monkeypatch.setenv("FAKE_QTEST_STATE", str(state))
-    (tmp_path / "bin").mkdir()
-    (tmp_path / "bin" / "qemu").write_bytes(b"tampered qemu")
-    with pytest.raises(builds.UnsupportedBuild, match="unsupported QEMU build"):
-        qemu.read_fw_cfg(
-            _config(tmp_path),
-            Guest(vcpus=3, memory_mib=4608, gpus=1),
-            hole64=(0x3800_0000_0000, 0x3880_0002_0000),
-            phys_bits=46,
-            names=tuple(FILES),
-            wrapper=[sys.executable, str(Path(__file__).parent / "fake_qtest.py")],
-        )
-    assert not state.exists()
 
 
 @needs_tomllib
