@@ -1,14 +1,64 @@
 [hypervisor.qemu]
-kernel_params = "cgroup_no_v1=all pci=realloc pci=nocrs pci=assign-busses nvrc.smi.srs=1 agent.guest_components_rest_api=all"
-kernel_verity_params = "root_hash=8db9846d4be9ef6c184962f34601b0a52091853a21da79df58b1af5f1003b801,salt=3b6ea1e3e5fa8f221afd916cfc2ac6a04ba94bc0e0317c843911b1cc53d71f1e,data_blocks=5632,data_block_size=4096,hash_block_size=4096"
+kernel = "/opt/kata/share/kata-containers/guests/vmlinuz-nvidia-gpu.container"
+image = "/opt/kata/share/kata-containers/guests/kata-containers-nvidia.img"
+tdx_quote_generation_service_socket_port = 4050
+qmp_connect_timeout_ms = 180000
 enable_annotations = ["^cc_init_data$"]
+initdata = '''
+# Init-data for a pod that sets none. Every agent request is denied, so such a
+# pod never runs a container: a workload must bring init-data that its
+# attestation policy accepts.
+algorithm = "sha384"
+version = "0.1.0"
 
-[[hypervisor.qemu.guest_extension_images]]
-name = "gpu"
-path = "/opt/kata/share/kata-containers/kata-containers-nvidia-gpu-extension.img"
-verity_params = "root_hash=2dfc0e6ccacd6102568c3f0e94fb060674b1fe28fac6062beead7420cb690ce9,salt=632bfd92f08582a27a469383fea7fb2eb9461818644c53aaaa98e28aea55a42b,data_blocks=100352,data_block_size=4096,hash_block_size=4096"
+[data]
+"policy.rego" = """
+package agent_policy
 
-[[hypervisor.qemu.guest_extension_images]]
-name = "coco"
-path = "/opt/kata/share/kata-containers/kata-containers-coco-extension.img"
-verity_params = "root_hash=1c91ef075a201b9890a0e0ba043716ddd44a1d8e56fe9f75776dcef58e7aa595,salt=78fc9bd1f4270278d3339f52ac5bcbd58bd601968e2e72996caa0944a55930ac,data_blocks=32000,data_block_size=4096,hash_block_size=4096"
+default AddARPNeighborsRequest := false
+default AddSwapRequest := false
+default CloseStdinRequest := false
+default CopyFileRequest := false
+default CreateContainerRequest := false
+default CreateSandboxRequest := false
+default DestroySandboxRequest := false
+default ExecProcessRequest := false
+default GetDiagnosticDataRequest := false
+default GetMetricsRequest := false
+default GetOOMEventRequest := false
+default GuestDetailsRequest := false
+default ListInterfacesRequest := false
+default ListRoutesRequest := false
+default MemAgentCompactConfig := false
+default MemAgentMemcgConfig := false
+default MemHotplugByProbeRequest := false
+default OnlineCPUMemRequest := false
+default PauseContainerRequest := false
+default PullImageRequest := false
+default ReadStreamRequest := false
+default RemoveContainerRequest := false
+default RemoveStaleVirtiofsShareMountsRequest := false
+default ReseedRandomDevRequest := false
+default ResumeContainerRequest := false
+default SetGuestDateTimeRequest := false
+default SetPolicyRequest := false
+default SignalProcessRequest := false
+default StartContainerRequest := false
+default StartTracingRequest := false
+default StatsContainerRequest := false
+default StopTracingRequest := false
+default TtyWinResizeRequest := false
+default UpdateContainerRequest := false
+default UpdateEphemeralMountsRequest := false
+default UpdateInterfaceRequest := false
+default UpdateRoutesRequest := false
+default WaitProcessRequest := false
+default WriteStreamRequest := false
+"""
+'''
+
+[agent.kata]
+image_registry_auth_file = "/etc/kata-containers/registry-auth.json"
+
+[runtime]
+experimental = ["force_guest_pull"]
