@@ -15,14 +15,15 @@
 """Kata TDX registers against a live oke-us-phx-1-cc-prod pod VM.
 
 ``fixtures/kata-tdx/live`` holds the CCEL and TD quote of probe pods, the quote
-cut to its header and TD report. Those tests, and the RTMR[1] and RTMR[2]
-recipes from the golden kernel digest and command line, need no artifacts.
+cut to its header and TD report. They booted an earlier hand-built release
+whose RTMR[1] and RTMR[2] inputs are the golden's ``live`` values; the rest of
+the golden is the tagged host and guest releases. The live tests, the RTMR[1]
+and RTMR[2] recipes, and the command line from ``fixtures/kata-tdx``'s
+configuration and drop-ins need no artifacts.
 
 Tests that read Kata release artifacts need KATA_TDX_ROOT set to a directory
-holding the extracted kata-static 4.4.0 tarball (the ``opt/kata`` tree), which
-covers MRTD and RTMR[0]. The full-register test also needs the kernel and
-rootfs rebuilt for the 620 driver extracted over it, and skips otherwise.
-Tests that run its QEMU need a
+holding the golden's host release with its guest installed, as a node has them
+(the ``opt/kata`` tree). Tests that run its QEMU need a
 linux/amd64 host, or KATA_TDX_QEMU_WRAPPER set to a command prefix that runs
 the binary at the same path, for example
 ``docker run --rm -i --platform linux/amd64 -v /data/kata:/data/kata:ro ubuntu:24.04``.
@@ -43,7 +44,7 @@ from typing import Any
 
 import pytest
 
-from cvm_measure.kata_tdx import pcialloc, qemu, tdhob
+from cvm_measure.kata_tdx import builds, pcialloc, qemu, tdhob
 from cvm_measure.kata_tdx.platform import Platform, load_platform
 from cvm_measure.kata_tdx.registers import rtmr1_digests, rtmr2_digests
 from cvm_measure.tcg import EV_EVENT_TAG, TPM_ALG_SHA384
@@ -56,16 +57,18 @@ REPO = Path(__file__).parent.parent
 PLATFORM = REPO / "platforms" / "oci-bm-gpu-b200-emr-c06f2.json"
 GOLDEN = json.loads((FIXTURES_DIR / "golden" / "kata-tdx-oci-b200.json").read_text())
 SHAPES = GOLDEN["shapes"]
+LIVE_RELEASE = GOLDEN["live"]
 LIVE = FIXTURES_DIR / "kata-tdx" / "live"
 CAPTURES = json.loads((LIVE / "captures.json").read_text())
 ROOTFS_MBR = FIXTURES_DIR / "kata-tdx" / "rootfs-mbr.bin"
 # TD report offsets after the 48-byte quote header (TDX DCAP quote v4).
 _QUOTE_HEADER = 48
 _TD_REPORT = {"mrtd": 136, "mrconfigid": 184, "rtmr0": 328, "rtmr1": 376, "rtmr2": 424}
-RELEASE_CONFIG = "opt/kata/share/defaults/kata-containers/runtime-rs/configuration-qemu-nvidia-gpu-tdx-runtime-rs.toml"
+RUNTIME_DIR = "opt/kata/share/defaults/kata-containers/runtimes/kata-qemu-nvidia-gpu-tdx-runtime-rs"
+RELEASE_CONFIG = "configuration-kata-qemu-nvidia-gpu-tdx-runtime-rs.toml"
 OVMF = "opt/kata/share/ovmf/OVMF.inteltdx.fd"
 QEMU = "opt/kata/bin/qemu-system-x86_64-tdx-experimental"
-KERNEL = "opt/kata/share/kata-containers/vmlinuz-6.18.62-211-nvidia-gpu"
+KERNEL = "opt/kata/share/kata-containers/guests/2c76f1b732e9e43db9be8262d949f20875b9583658223b709cc49cae7f0c5722/vmlinuz-nvidia-gpu.container"
 B200_HOLE64_END = {
     0: 0x3840_0002_0000,
     1: 0x3880_0002_0000,
@@ -112,24 +115,18 @@ def _matches_golden(root: Path, rel: str) -> bool:
 
 @pytest.fixture(scope="module")
 def kata_root() -> Path:
-    """The kata-static release: OVMF and QEMU, which MRTD and RTMR[0] depend on."""
+    """The host release with its guest: OVMF, QEMU and the kernel."""
     root = os.environ.get("KATA_TDX_ROOT", "")
     if not root:
         pytest.skip("KATA_TDX_ROOT is not set")
     path = Path(root)
-    for rel in (OVMF, QEMU):
+    for rel in (OVMF, KERNEL):
         if not _matches_golden(path, rel):
             pytest.fail(
                 f"{path / rel} is not the artifact the golden values were measured with"
             )
+    builds.check_qemu(path / QEMU)
     return path
-
-
-@pytest.fixture(scope="module")
-def nvidia_620_kernel(kata_root: Path) -> None:
-    """RTMR[1] and RTMR[2] need the kernel and rootfs rebuilt for the 620 driver."""
-    if not _matches_golden(kata_root, KERNEL):
-        pytest.skip(f"{KERNEL} is the release's, not the 620-driver rebuild")
 
 
 @pytest.fixture(scope="module")
@@ -141,12 +138,12 @@ def qemu_wrapper() -> list[str]:
 
 
 @pytest.fixture(scope="module")
-def kata_config(kata_root: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+def kata_config(tmp_path_factory: pytest.TempPathFactory) -> Path:
     if sys.version_info < (3, 11):
         pytest.skip("tomllib needs Python 3.11")
     cfg_dir = tmp_path_factory.mktemp("kata-config")
-    config = cfg_dir / "configuration.toml"
-    shutil.copy(kata_root / RELEASE_CONFIG, config)
+    config = cfg_dir / RELEASE_CONFIG
+    shutil.copy(FIXTURES_DIR / "kata-tdx" / RELEASE_CONFIG, config)
     shutil.copytree(FIXTURES_DIR / "kata-tdx" / "config.d", cfg_dir / "config.d")
     return config
 
@@ -205,13 +202,15 @@ def test_golden_mrconfigid() -> None:
     assert compute_digest(initdata).hex() == GOLDEN["mrconfigid"]
 
 
-def test_golden_rtmr1_recipe() -> None:
-    kernel = bytes.fromhex(GOLDEN["kernel_pe_sha384"])
-    assert replay_digests(rtmr1_digests(kernel)).hex() == GOLDEN["rtmr1"]
+@pytest.mark.parametrize("release", [GOLDEN, LIVE_RELEASE], ids=["release", "live"])
+def test_golden_rtmr1_recipe(release: dict[str, Any]) -> None:
+    kernel = bytes.fromhex(release["kernel_pe_sha384"])
+    assert replay_digests(rtmr1_digests(kernel)).hex() == release["rtmr1"]
 
 
-def test_golden_rtmr2_recipe() -> None:
-    assert replay_digests(rtmr2_digests(GOLDEN["cmdline"])).hex() == GOLDEN["rtmr2"]
+@pytest.mark.parametrize("release", [GOLDEN, LIVE_RELEASE], ids=["release", "live"])
+def test_golden_rtmr2_recipe(release: dict[str, Any]) -> None:
+    assert replay_digests(rtmr2_digests(release["cmdline"])).hex() == release["rtmr2"]
 
 
 class TestLiveCapture:
@@ -223,8 +222,8 @@ class TestLiveCapture:
             "mrtd": GOLDEN["mrtd"],
             "mrconfigid": GOLDEN["mrconfigid"],
             "rtmr0": _golden_shape(capture)["rtmr0"],
-            "rtmr1": GOLDEN["rtmr1"],
-            "rtmr2": GOLDEN["rtmr2"],
+            "rtmr1": LIVE_RELEASE["rtmr1"],
+            "rtmr2": LIVE_RELEASE["rtmr2"],
         }
 
     @pytest.mark.parametrize("capture", CAPTURES, ids=_capture_id)
@@ -242,13 +241,13 @@ class TestLiveCapture:
         shape = _golden_shape(capture)
         assert len(log.events_for_rtmr(0)) == len(RTMR0_EVENTS)
         assert {n: rtmr0[n] for n in shape["events"]} == shape["events"]
-        kernel = bytes.fromhex(GOLDEN["kernel_pe_sha384"])
+        kernel = bytes.fromhex(LIVE_RELEASE["kernel_pe_sha384"])
         assert _sha384_events(log, 1) == [d.hex() for d in rtmr1_digests(kernel)]
         (load_options,) = log.events_for_rtmr(2)
         assert load_options.event_type == EV_EVENT_TAG
         assert load_options.event_data.endswith(b"LOADED_IMAGE::LoadOptions\0")
         assert _sha384_events(log, 2) == [
-            d.hex() for d in rtmr2_digests(GOLDEN["cmdline"])
+            d.hex() for d in rtmr2_digests(LIVE_RELEASE["cmdline"])
         ]
 
     def test_cpuid_same_on_every_node(self) -> None:
@@ -413,12 +412,20 @@ def test_cmdline_from_release_config(kata_config: Path, tmp_path: Path) -> None:
     assert kernel_cmdline(cfg) == GOLDEN["cmdline"]
 
 
-def test_620_artifacts_match_fixtures(
-    kata_config: Path, kata_root: Path, nvidia_620_kernel: None
-) -> None:
+def test_release_matches_fixtures(kata_config: Path, kata_root: Path) -> None:
     from cvm_measure.kata_tdx.config import load_config
     from cvm_measure.tdx.pe import pe_authenticode_digest
 
+    runtime = kata_root / RUNTIME_DIR
+    assert kata_config.read_bytes() == (runtime / RELEASE_CONFIG).read_bytes()
+    drop_ins = sorted(p.name for p in (runtime / "config.d").iterdir())
+    assert drop_ins == sorted(
+        p.name for p in (kata_config.parent / "config.d").iterdir()
+    )
+    for name in drop_ins:
+        assert (kata_config.parent / "config.d" / name).read_bytes() == (
+            runtime / "config.d" / name
+        ).read_bytes()
     cfg = load_config(kata_config, kata_dir=kata_root / "opt/kata")
     kernel = pe_authenticode_digest(cfg.kernel.read_bytes(), "sha384")
     assert kernel.hex() == GOLDEN["kernel_pe_sha384"]
@@ -477,7 +484,6 @@ def test_registers(
     shape: dict[str, Any],
     kata_config: Path,
     kata_root: Path,
-    nvidia_620_kernel: None,
     platform: Platform,
     qemu_wrapper: list[str],
 ) -> None:

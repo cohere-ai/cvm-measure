@@ -15,15 +15,16 @@
 """The QEMU and OVMF builds the ported models were checked against.
 
 The TD HOB, ``ovmf_init``, ``pcialloc``, the SMBIOS filter, ``kata_argv`` and
-``cmdline`` reproduce one OVMF, one QEMU and one runtime-rs shim. On another
-build they could still print plausible values that fail on real TDs, so any
-other QEMU or OVMF is refused, and QEMU is checked before it is run. The
-binaries carry no precise version (QEMU reports "11.0.0
+``cmdline`` reproduce the OVMF and QEMU builds below and one runtime-rs shim.
+On another build they could still print plausible values that fail on real
+TDs, so any other QEMU or OVMF is refused, and QEMU is checked before it is
+run. The binaries carry no precise version (QEMU reports "11.0.0
 (kata-static-tdx-experimental)", OVMF only "EDK II"), so builds are identified
 by sha384.
 
 The shim is not read by this tool. The models follow runtime-rs at
-cohere-ai/kata-containers 389a3721; a shim change needs a live recheck.
+cohere-ai/kata-containers 389a3721, which kata-host-v4.4.0-cohere.2 builds
+unchanged; a shim change needs a live recheck.
 """
 
 from __future__ import annotations
@@ -35,6 +36,11 @@ QEMU: dict[str, str] = {
     "e2583c6a7a3b88fb8cfaf607981c6fb8a7e573100132a1274bcfda982575da09e5c38e2b3febf16317fc9ca9bb34298e": (
         "kata-static 4.4.0 qemu-system-x86_64-tdx-experimental "
         "(confidential-containers/qemu gpu-tdx-20260430)"
+    ),
+    "87cd1efca4cb901896e4aa6d679c2396536920a78c8851adc9672605736d3a2040f56045613e09838f9154f919e959db": (
+        "cohere-ai/kata-containers kata-host-v4.4.0-cohere.2 "
+        "qemu-system-x86_64-tdx-experimental "
+        "(confidential-containers/qemu 98b060da, the gpu-tdx-20260430 branch)"
     ),
 }
 OVMF: dict[str, str] = {

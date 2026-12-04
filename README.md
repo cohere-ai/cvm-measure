@@ -121,8 +121,9 @@ Everything comes from the Kata release and its configuration; nothing is
 captured from a running TD. Things to know:
 
 - `--kata-dir` stands in for `/opt/kata`, for example an extracted kata-static
-  tarball's `opt/kata`. Every artifact path in the configuration must be under
-  `/opt/kata`.
+  tarball's `opt/kata`, or a host release with its guest installed as
+  `.github/scripts/fetch-kata-releases.sh` does. Every artifact path in the
+  configuration must be under `/opt/kata`.
 - `config.d/*.toml` next to `--kata-config` is merged in name order, as Kata
   does, and each merged file is listed on stderr. A missing or stale drop-in
   changes RTMR[2], so check that list.
@@ -534,18 +535,23 @@ python -m pytest tests/ -v
 
 Tests that require CCEL binary fixtures are automatically skipped if the fixture files are not present in `tests/fixtures/ccel/`.
 
-The Kata TDX goldens come from live TDs on `oke-us-phx-1-cc-prod`.
-`tests/fixtures/kata-tdx/live/` holds the CCEL and TD quote of eight of them,
-each quote cut to its header and TD report, and those tests always run: the
-quote matches the goldens, the CCEL replays to the quote, and every event
-matches. Tests that read release files skip unless `KATA_TDX_ROOT` points at an
-extracted kata-static 4.4.0 tarball; CI downloads it, which computes MRTD and
-RTMR[0] for all 15 golden shapes. Our 620-driver kernel and rootfs are not
-public, so CI checks RTMR[1] and RTMR[2] from the kernel's Authenticode digest
-and the rootfs's MBR (`tests/fixtures/kata-tdx/rootfs-mbr.bin`). The
-full-register test, and the check that those fixtures match the files, need the
-kernel and rootfs extracted over the release. Tests that run Kata's QEMU need
-linux/amd64 or `KATA_TDX_QEMU_WRAPPER`, a command prefix like `--qemu-wrapper`.
+The Kata TDX goldens are for `cohere-ai/kata-containers`'s
+`kata-host-v4.4.0-cohere.2` with `kata-guest-v4.4.0-cohere.1`, pinned by digest
+in `tests/fixtures/golden/kata-tdx-oci-b200.json`. Their MRTD, MRCONFIGID and
+RTMR[0] were checked against live TDs on `oke-us-phx-1-cc-prod` running an
+earlier hand-built release that shares them; its own RTMR[1] and RTMR[2] inputs
+are the golden's `live` values. `tests/fixtures/kata-tdx/live/` holds the CCEL
+and TD quote of eight of those TDs, each quote cut to its header and TD report,
+and those tests always run: the quote matches the goldens, the CCEL replays to
+the quote, and every event matches. The kernel command line is also checked
+without artifacts, from the release's configuration and drop-ins and the
+rootfs's MBR in `tests/fixtures/kata-tdx/`.
+
+Tests that read release files skip unless `KATA_TDX_ROOT` points at the host
+release with its guest installed. `.github/scripts/fetch-kata-releases.sh <dir>`
+builds that tree from ghcr.io, and CI runs it, which computes every register for
+all 15 golden shapes. Tests that run Kata's QEMU need linux/amd64 or
+`KATA_TDX_QEMU_WRAPPER`, a command prefix like `--qemu-wrapper`.
 
 The Azure SEV-SNP tests are never skipped. A real 36 KB vTPM event log and the
 PCR values from the same VM's signed quote are committed under
