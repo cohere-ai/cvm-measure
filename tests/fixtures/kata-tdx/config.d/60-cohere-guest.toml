@@ -1,0 +1,15 @@
+[hypervisor.qemu]
+kernel = "/opt/kata/share/kata-containers/guests/2c76f1b732e9e43db9be8262d949f20875b9583658223b709cc49cae7f0c5722/vmlinuz-nvidia-gpu.container"
+image = "/opt/kata/share/kata-containers/guests/2c76f1b732e9e43db9be8262d949f20875b9583658223b709cc49cae7f0c5722/kata-containers-nvidia.img"
+kernel_params = "cgroup_no_v1=all pci=realloc pci=nocrs pci=assign-busses nvrc.smi.srs=1 agent.guest_components_rest_api=all agent.require_initdata=true"
+kernel_verity_params = "root_hash=b2b07425a89a18ba8cb5d06199f17cb4d841f325b736fe5ef836a0ea1a305650,salt=5d8292dbf2c56e51c39be3c2d7947bc9c4314f0e7e0f4fd9a5034e6b312eefcd,data_blocks=5632,data_block_size=4096,hash_block_size=4096"
+
+[[hypervisor.qemu.guest_extension_images]]
+name = "gpu"
+path = "/opt/kata/share/kata-containers/guests/2c76f1b732e9e43db9be8262d949f20875b9583658223b709cc49cae7f0c5722/kata-containers-nvidia-gpu-extension.img"
+verity_params = "root_hash=507ae1d370d09e13ed304468e1204ea105c0232268f04d00aeaf8d2a4df57464,salt=cdff7eb053f07dda1ad7ba166027c0894b5dee01bc156ea6f2cf2cf3a967346a,data_blocks=100352,data_block_size=4096,hash_block_size=4096"
+
+[[hypervisor.qemu.guest_extension_images]]
+name = "coco"
+path = "/opt/kata/share/kata-containers/guests/2c76f1b732e9e43db9be8262d949f20875b9583658223b709cc49cae7f0c5722/kata-containers-coco-extension.img"
+verity_params = "root_hash=6dac4dd9559eedeb9acf8e3c80120f5f1db3304a19769ca676951b375ad9756a,salt=95e277a4976b9a6dde02fd86876659046dc66243c57123f70ed1e4373768cddc,data_blocks=32000,data_block_size=4096,hash_block_size=4096"

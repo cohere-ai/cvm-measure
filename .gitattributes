@@ -1,0 +1,2 @@
+# Copied verbatim from the Kata host release; test_release_matches_fixtures keeps it in sync.
+tests/fixtures/kata-tdx/configuration-kata-qemu-nvidia-gpu-tdx-runtime-rs.toml linguist-generated

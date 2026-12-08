@@ -41,19 +41,13 @@ jobs:
         run: pip-audit --format=json --output=pip-audit-report.json
         continue-on-error: true
 
-      # The Kata TDX goldens compute MRTD and RTMR[0] from the public release.
-      # The 620-driver kernel and rootfs are not public, so RTMR[1] and RTMR[2]
-      # are checked from their fixtures (kernel digest, rootfs MBR).
-      - name: Fetch kata-static 4.4.0
-        env:
-          KATA_STATIC_URL: https://github.com/kata-containers/kata-containers/releases/download/4.4.0/kata-static-4.4.0-amd64.tar.zst
-          KATA_STATIC_SHA256: ccbc0cbc591089d0c57012b78da64b23ef43e0bac0f869dc7bfebe8588c33986
+      - uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63
+
+      # The Kata TDX goldens compute every register from the golden's host and
+      # guest releases, installed as a node has them.
+      - name: Fetch the Kata host and guest releases
         run: |
-          curl -fsSLo "$RUNNER_TEMP/kata-static.tar.zst" "$KATA_STATIC_URL"
-          echo "$KATA_STATIC_SHA256  $RUNNER_TEMP/kata-static.tar.zst" | sha256sum -c
-          mkdir "$RUNNER_TEMP/kata"
-          tar --zstd -xf "$RUNNER_TEMP/kata-static.tar.zst" -C "$RUNNER_TEMP/kata"
-          rm "$RUNNER_TEMP/kata-static.tar.zst"
+          .github/scripts/fetch-kata-releases.sh "$RUNNER_TEMP/kata"
           echo "KATA_TDX_ROOT=$RUNNER_TEMP/kata" >> "$GITHUB_ENV"
 
       - name: Test (pytest)
