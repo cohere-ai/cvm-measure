@@ -16,8 +16,9 @@
 # Usage: fetch-kata-releases.sh [--refresh-fixtures] <dir>
 #
 # Installs the Kata TDX golden's host release, with its guest, under <dir> the
-# way a node has them, for KATA_TDX_ROOT. Both are public ghcr.io artifacts
-# pulled by the digests in the golden file. Needs oras, jq and zstd.
+# way a node has them, for KATA_TDX_ROOT. <dir> must be new or empty, so no
+# file of an earlier release is left in the tree. Both are public ghcr.io
+# artifacts pulled by the digests in the golden file. Needs oras, jq and zstd.
 #
 # --refresh-fixtures then replaces the copies in tests/fixtures/kata-tdx that
 # the artifact-free tests read: the base configuration, its config.d drop-ins
@@ -30,6 +31,10 @@ if [[ "${1:-}" == --refresh-fixtures ]]; then
 	shift
 fi
 dest="$1"
+if [[ -e "${dest}" && -n "$(ls -A "${dest}")" ]]; then
+	echo "${dest} is not empty" >&2
+	exit 1
+fi
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 golden="${repo}/tests/fixtures/golden/kata-tdx-oci-b200.json"
 work="$(mktemp -d)"
