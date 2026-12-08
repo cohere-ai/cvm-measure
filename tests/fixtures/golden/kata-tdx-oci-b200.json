@@ -5,6 +5,7 @@
   "guest_release": "ghcr.io/cohere-ai/kata-containers/kata-guest@sha256:faabca9c34ba660d494393561be7e8f04dd877b3a50fc67c2ae6d63cb5006c19",
   "artifacts_sha384": {
     "opt/kata/share/ovmf/OVMF.inteltdx.fd": "795ae36b475559b7a70cc8ae679e7f4e0e910949f0eea6030bf62d1f13a906556ea038b15186316d930624474788b1a4",
+    "opt/kata/bin/qemu-system-x86_64-tdx-experimental": "87cd1efca4cb901896e4aa6d679c2396536920a78c8851adc9672605736d3a2040f56045613e09838f9154f919e959db",
     "opt/kata/share/kata-containers/guests/2c76f1b732e9e43db9be8262d949f20875b9583658223b709cc49cae7f0c5722/vmlinuz-nvidia-gpu.container": "5d823e60b8c66d8531c34d06bc201954e629c77a37f6a385861f8fbd9cea955c121ff9339cee8b4485d5215149539133"
   },
   "initdata": "kata-tdx-allow-all-initdata.toml",

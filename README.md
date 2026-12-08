@@ -553,6 +553,14 @@ builds that tree from ghcr.io, and CI runs it, which computes every register for
 all 15 golden shapes. Tests that run Kata's QEMU need linux/amd64 or
 `KATA_TDX_QEMU_WRAPPER`, a command prefix like `--qemu-wrapper`.
 
+A new guest release needs no code change: pin it in the golden file, update the
+kernel path in `artifacts_sha384` and the RTMR[1], RTMR[2], `kernel_pe_sha384`
+and `cmdline` values, and run the script with `--refresh-fixtures` to replace
+the copied configuration, drop-ins and MBR. A new QEMU, OVMF or shim does, with
+a live recheck: the models are ported from the QEMU and OVMF builds listed in
+`src/cvm_measure/kata_tdx/builds.py`, which refuses any other, and from the
+runtime-rs commit named there.
+
 The Azure SEV-SNP tests are never skipped. A real 36 KB vTPM event log and the
 PCR values from the same VM's signed quote are committed under
 `tests/fixtures/eventlog/` and `tests/fixtures/golden/`, so the register

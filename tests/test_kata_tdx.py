@@ -44,7 +44,7 @@ from typing import Any
 
 import pytest
 
-from cvm_measure.kata_tdx import builds, pcialloc, qemu, tdhob
+from cvm_measure.kata_tdx import pcialloc, qemu, tdhob
 from cvm_measure.kata_tdx.platform import Platform, load_platform
 from cvm_measure.kata_tdx.registers import rtmr1_digests, rtmr2_digests
 from cvm_measure.tcg import EV_EVENT_TAG, TPM_ALG_SHA384
@@ -68,7 +68,11 @@ RUNTIME_DIR = "opt/kata/share/defaults/kata-containers/runtimes/kata-qemu-nvidia
 RELEASE_CONFIG = "configuration-kata-qemu-nvidia-gpu-tdx-runtime-rs.toml"
 OVMF = "opt/kata/share/ovmf/OVMF.inteltdx.fd"
 QEMU = "opt/kata/bin/qemu-system-x86_64-tdx-experimental"
-KERNEL = "opt/kata/share/kata-containers/guests/2c76f1b732e9e43db9be8262d949f20875b9583658223b709cc49cae7f0c5722/vmlinuz-nvidia-gpu.container"
+KERNEL = next(
+    p
+    for p in GOLDEN["artifacts_sha384"]
+    if p.startswith("opt/kata/share/kata-containers/guests/")
+)
 B200_HOLE64_END = {
     0: 0x3840_0002_0000,
     1: 0x3880_0002_0000,
@@ -120,12 +124,11 @@ def kata_root() -> Path:
     if not root:
         pytest.skip("KATA_TDX_ROOT is not set")
     path = Path(root)
-    for rel in (OVMF, KERNEL):
+    for rel in (OVMF, QEMU, KERNEL):
         if not _matches_golden(path, rel):
             pytest.fail(
                 f"{path / rel} is not the artifact the golden values were measured with"
             )
-    builds.check_qemu(path / QEMU)
     return path
 
 
