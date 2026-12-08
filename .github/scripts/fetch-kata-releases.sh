@@ -17,7 +17,7 @@
 #
 # Installs the Kata TDX golden's host release, with its guest, under <dir> the
 # way a node has them, for KATA_TDX_ROOT. Both are public ghcr.io artifacts
-# pulled by the digests in the golden file. Needs curl, jq, sha256sum and zstd.
+# pulled by the digests in the golden file. Needs oras, jq and zstd.
 set -euo pipefail
 
 dest="$1"
@@ -25,55 +25,29 @@ golden="$(cd "$(dirname "$0")/../.." && pwd)/tests/fixtures/golden/kata-tdx-oci-
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 
-# pull <ghcr.io/owner/name@sha256:...> <dir>: every layer, named by its title.
-pull() {
-	local ref="$1" out="$2" repo digest token
-	repo="${ref#ghcr.io/}"
-	repo="${repo%@*}"
-	digest="${ref#*@}"
-	token="$(curl -fsS "https://ghcr.io/token?scope=repository:${repo}:pull" | jq -r .token)"
-	mkdir -p "${out}"
-	curl -fsS -H "Authorization: Bearer ${token}" \
-		-H "Accept: application/vnd.oci.image.manifest.v1+json" \
-		-o "${work}/manifest.json" "https://ghcr.io/v2/${repo}/manifests/${digest}"
-	echo "${digest#sha256:}  ${work}/manifest.json" | sha256sum -c -
-	jq -r '.layers[] | "\(.digest) \(.annotations["org.opencontainers.image.title"])"' \
-		"${work}/manifest.json" | while read -r layer title; do
-		[[ "${title}" =~ ^[A-Za-z0-9._-]+$ ]] || {
-			echo "${ref}: unexpected layer title ${title}" >&2
-			exit 1
-		}
-		curl -fsSL -H "Authorization: Bearer ${token}" -o "${out}/${title}" \
-			"https://ghcr.io/v2/${repo}/blobs/${layer}"
-		echo "${layer#sha256:}  ${out}/${title}" | sha256sum -c -
-	done
-}
-
-# under_opt_kata <path>: fails unless <path> is absolute, under /opt/kata and has no "..".
-under_opt_kata() {
-	[[ "$1" == /opt/kata/* && "/$1/" != */../* ]] || {
-		echo "guest.json: $1 is not under /opt/kata" >&2
-		exit 1
-	}
-}
-
-pull "$(jq -r .host_release "${golden}")" "${work}/host"
-pull "$(jq -r .guest_release "${golden}")" "${work}/guest"
+# oras checks every file against the pinned manifest and refuses file names
+# that leave the output directory.
+oras pull "$(jq -r .host_release "${golden}")" -o "${work}/host"
+oras pull "$(jq -r .guest_release "${golden}")" -o "${work}/guest"
 
 mkdir -p "${dest}"
 zstd -dc "${work}/host/kata-host.tar.zst" | tar -x -C "${dest}"
 
-guest_json="${work}/guest/guest.json"
-install_dir="$(jq -r .install_dir "${guest_json}")"
-config_d="$(jq -r .config_d "${guest_json}")"
-drop_in="$(jq -r .drop_in "${guest_json}")"
-under_opt_kata "${install_dir}"
-under_opt_kata "${config_d}"
-mkdir -p "${dest}${install_dir}" "${dest}${config_d}"
-jq -r '.files_sha256 | keys[]' "${guest_json}" | while read -r name; do
-	if [[ "${name}" == "${drop_in}" ]]; then
-		cp "${work}/guest/${name}" "${dest}${config_d}/"
-	else
-		cp "${work}/guest/${name}" "${dest}${install_dir}/"
-	fi
+guest="${work}/guest"
+install_dir="$(jq -r .install_dir "${guest}/guest.json")"
+config_d="$(jq -r .config_d "${guest}/guest.json")"
+drop_in="$(jq -r .drop_in "${guest}/guest.json")"
+for p in "${install_dir}" "${config_d}"; do
+	[[ "${p}" == /opt/kata/* && "/${p}/" != */../* ]] || {
+		echo "guest.json: ${p} is not under /opt/kata" >&2
+		exit 1
+	}
 done
+[[ "${drop_in}" != */* ]] || {
+	echo "guest.json: drop_in ${drop_in} is not a file name" >&2
+	exit 1
+}
+mkdir -p "${dest}${install_dir}" "${dest}${config_d}"
+mv "${guest}/${drop_in}" "${dest}${config_d}/"
+rm "${guest}/guest.json"
+cp "${guest}"/* "${dest}${install_dir}/"
