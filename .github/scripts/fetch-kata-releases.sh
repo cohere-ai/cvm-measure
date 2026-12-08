@@ -31,7 +31,7 @@ if [[ "${1:-}" == --refresh-fixtures ]]; then
 	shift
 fi
 dest="$1"
-if [[ -e "${dest}" && -n "$(ls -A "${dest}")" ]]; then
+if [[ -e "${dest}" && -n "$(ls -A -- "${dest}")" ]]; then
 	echo "${dest} is not empty" >&2
 	exit 1
 fi
