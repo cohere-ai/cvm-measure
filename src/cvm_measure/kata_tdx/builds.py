@@ -15,12 +15,18 @@
 """The QEMU and OVMF builds the ported models were checked against.
 
 The TD HOB, ``ovmf_init``, ``pcialloc``, the SMBIOS filter, ``kata_argv`` and
-``cmdline`` reproduce the OVMF and QEMU builds below and one runtime-rs shim.
-On another build they could still print plausible values that fail on real
-TDs, so any other QEMU or OVMF is refused, and QEMU is checked before it is
-run. The binaries carry no precise version (QEMU reports "11.0.0
-(kata-static-tdx-experimental)", OVMF only "EDK II"), so builds are identified
-by sha384.
+``cmdline`` reproduce the QEMU and OVMF below and one runtime-rs shim. On
+another build they could still print plausible values that fail on real TDs,
+so any other QEMU or OVMF is refused, and QEMU is checked before it is run.
+
+This is a correctness gate, not an integrity check: it asks whether the models
+follow this build, while the Kata release's provenance proves where the build
+came from. So QEMU is identified by its source, the entry Kata's
+``versions.yaml`` names in the release's tree. Its builds aren't reproducible,
+so each Kata release would otherwise need a new binary hash for the same
+QEMU. A binary swapped in a tree whose ``versions.yaml`` is unchanged is not
+caught. OVMF carries no precise version (only "EDK II") and its build has
+been byte-identical across Kata releases, so it is identified by sha384.
 
 The shim is not read by this tool. The models follow runtime-rs at
 cohere-ai/kata-containers 389a3721, which kata-host-v4.4.0-cohere.2 builds
@@ -32,15 +38,13 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-QEMU: dict[str, str] = {
-    "e2583c6a7a3b88fb8cfaf607981c6fb8a7e573100132a1274bcfda982575da09e5c38e2b3febf16317fc9ca9bb34298e": (
-        "kata-static 4.4.0 qemu-system-x86_64-tdx-experimental "
-        "(confidential-containers/qemu gpu-tdx-20260430)"
-    ),
-    "87cd1efca4cb901896e4aa6d679c2396536920a78c8851adc9672605736d3a2040f56045613e09838f9154f919e959db": (
-        "cohere-ai/kata-containers kata-host-v4.4.0-cohere.2 "
-        "qemu-system-x86_64-tdx-experimental "
-        "(confidential-containers/qemu 98b060da, the gpu-tdx-20260430 branch)"
+# The QEMU binary Kata TDX runs, and the versions.yaml entry it is built from.
+QEMU_BINARY = "qemu-system-x86_64-tdx-experimental"
+QEMU_ENTRY = "qemu-tdx-experimental"
+QEMU_SOURCES: dict[tuple[str, str], str] = {
+    ("https://github.com/confidential-containers/qemu.git", "gpu-tdx-20260430"): (
+        "the QEMU of kata-static 4.4.0 and of cohere-ai/kata-containers "
+        "kata-host-v4.4.0-cohere.2 and -cohere.3 (commit 98b060da)"
     ),
 }
 OVMF: dict[str, str] = {
@@ -66,8 +70,47 @@ def _check(path: Path, supported: dict[str, str], what: str) -> None:
         )
 
 
-def check_qemu(path: Path) -> None:
-    _check(path, QEMU, "QEMU")
+def versions_entry(path: Path, name: str) -> dict[str, str]:
+    """The scalar fields of one entry in Kata's versions.yaml.
+
+    Read without a YAML parser, since this tool has no dependencies: the
+    lines indented one level under the entry's ``name:`` line. Anything else
+    yields an empty or partial entry, which the caller refuses.
+    """
+    lines = path.read_text().splitlines()
+    starts = [i for i, line in enumerate(lines) if line.strip() == f"{name}:"]
+    if len(starts) != 1:
+        return {}
+    start = lines[starts[0]]
+    indent = len(start) - len(start.lstrip())
+    fields: dict[str, str] = {}
+    child_indent = None
+    for line in lines[starts[0] + 1:]:
+        if not line.strip():
+            continue
+        depth = len(line) - len(line.lstrip())
+        if depth <= indent:
+            break
+        child_indent = child_indent or depth
+        key, sep, value = line.strip().partition(":")
+        if depth == child_indent and sep and value.strip():
+            fields[key] = value.strip().strip("\"'")
+    return fields
+
+
+def check_qemu(path: Path, kata_dir: Path) -> None:
+    if path.name != QEMU_BINARY:
+        raise UnsupportedBuild(
+            f"unsupported QEMU {path}: the models follow {QEMU_BINARY}"
+        )
+    versions = kata_dir / "versions.yaml"
+    entry = versions_entry(versions, QEMU_ENTRY) if versions.is_file() else {}
+    source = (entry.get("url", ""), entry.get("tag", ""))
+    if source not in QEMU_SOURCES:
+        raise UnsupportedBuild(
+            f"unsupported QEMU source {source} for {path} ({versions} "
+            f"{QEMU_ENTRY}); update cvm-measure with goldens for it"
+        )
 
 
 def check_ovmf(path: Path) -> None:

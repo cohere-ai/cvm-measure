@@ -35,7 +35,7 @@ from .test_kata_tdx import PLATFORM, SHAPES, needs_tomllib
 SMBIOS_1GPU_3CPU = FIXTURES_DIR / "kata-tdx" / "smbios-tables-1gpu-3cpu.bin"
 _CONFIG = """\
 [hypervisor.qemu]
-path = "/opt/kata/bin/qemu"
+path = "/opt/kata/bin/qemu-system-x86_64-tdx-experimental"
 firmware = "/opt/kata/ovmf.fd"
 kernel = "/opt/kata/vmlinuz"
 image = "/opt/kata/rootfs.img"
@@ -114,13 +114,52 @@ def _supported(
     )
 
 
+# The QEMU entries of a Kata versions.yaml, with a neighbour that must not be
+# mistaken for the TDX one.
+_VERSIONS = """\
+assets:
+  hypervisor:
+    qemu-snp-experimental:
+      url: "https://github.com/confidential-containers/qemu.git"
+      tag: "gpu-snp-20260430"
+
+    qemu-tdx-experimental:
+      description: "QEMU with GPU+TDX support"
+      url: "https://github.com/confidential-containers/qemu.git"
+      tag: "{tag}"
+      architecture:
+        x86_64:
+          tag: "nested"
+
+    stratovirt:
+      version: "v2.3.0"
+"""
+
+
+def _qemu(tmp_path: Path, tag: str = "gpu-tdx-20260430") -> None:
+    """A QEMU in tmp_path's tree, built from the source versions.yaml names."""
+    (tmp_path / "bin").mkdir(exist_ok=True)
+    (tmp_path / "bin" / builds.QEMU_BINARY).write_bytes(b"any qemu build")
+    (tmp_path / "versions.yaml").write_text(_VERSIONS.format(tag=tag))
+
+
+def test_versions_entry_reads_only_its_own_fields(tmp_path: Path) -> None:
+    _qemu(tmp_path)
+
+    assert builds.versions_entry(tmp_path / "versions.yaml", builds.QEMU_ENTRY) == {
+        "description": "QEMU with GPU+TDX support",
+        "url": "https://github.com/confidential-containers/qemu.git",
+        "tag": "gpu-tdx-20260430",
+    }
+
+
 @needs_tomllib
 def test_read_fw_cfg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from cvm_measure.kata_tdx.registers import Guest
 
     state = tmp_path / "state.json"
     monkeypatch.setenv("FAKE_QTEST_STATE", str(state))
-    _supported(monkeypatch, "QEMU", tmp_path / "bin" / "qemu", b"fake qemu")
+    _qemu(tmp_path)
     start, end = 0x3800_0000_0000, 0x3880_0002_0000
     blobs = qemu.read_fw_cfg(
         _config(tmp_path),
@@ -150,16 +189,23 @@ def test_read_fw_cfg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @needs_tomllib
+@pytest.mark.parametrize(
+    "tree",
+    [
+        lambda p: _qemu(p, tag="gpu-tdx-20990101"),
+        lambda p: (_qemu(p), (p / "versions.yaml").unlink()),
+    ],
+    ids=["other-source", "no-versions-yaml"],
+)
 def test_unsupported_qemu_never_runs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tree: Any
 ) -> None:
     from cvm_measure.kata_tdx.registers import Guest
 
     state = tmp_path / "state.json"
     monkeypatch.setenv("FAKE_QTEST_STATE", str(state))
-    (tmp_path / "bin").mkdir()
-    (tmp_path / "bin" / "qemu").write_bytes(b"tampered qemu")
-    with pytest.raises(builds.UnsupportedBuild, match="unsupported QEMU build"):
+    tree(tmp_path)
+    with pytest.raises(builds.UnsupportedBuild, match="unsupported QEMU source"):
         qemu.read_fw_cfg(
             _config(tmp_path),
             Guest(vcpus=3, memory_mib=4608, gpus=1),

@@ -487,8 +487,10 @@ Azure SEV-SNP:
 Kata Containers on Intel TDX:
 
 - A QEMU or OVMF build other than the ones the models were checked against
-  (`kata_tdx/builds.py`, by sha384). QEMU is checked before it runs. Supporting
-  a new Kata release means adding its builds with goldens from a live TD.
+  (`kata_tdx/builds.py`): QEMU by the source the tree's `versions.yaml` names,
+  OVMF by sha384. QEMU is checked before it runs. Supporting a new QEMU source
+  or OVMF build means adding it with goldens from a live TD; a Kata release
+  that rebuilds the same QEMU source needs no change.
 - An artifact path outside `/opt/kata`.
 - A Kata device layout that is not modelled: block device drivers other than
   virtio-scsi, a shared filesystem, extra bridges, PCIe switch ports, or GPUs
@@ -557,9 +559,9 @@ A new guest release needs no code change: pin it in the golden file, update the
 kernel path in `artifacts_sha384` and the RTMR[1], RTMR[2], `kernel_pe_sha384`
 and `cmdline` values, and run the script with `--refresh-fixtures` to replace
 the copied configuration, drop-ins and MBR. A new QEMU, OVMF or shim does, with
-a live recheck: the models are ported from the QEMU and OVMF builds listed in
-`src/cvm_measure/kata_tdx/builds.py`, which refuses any other, and from the
-runtime-rs commit named there.
+a live recheck: the models are ported from the QEMU source and OVMF build
+listed in `src/cvm_measure/kata_tdx/builds.py`, which refuses any other, and
+from the runtime-rs commit named there.
 
 The Azure SEV-SNP tests are never skipped. A real 36 KB vTPM event log and the
 PCR values from the same VM's signed quote are committed under

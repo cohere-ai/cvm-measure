@@ -69,6 +69,8 @@ class KataConfig:
     extensions: tuple[Extension, ...]
     agent: dict[str, Any]
     drop_ins: tuple[Path, ...]
+    # The tree the artifact paths resolve under, as /opt/kata on a node.
+    kata_dir: Path
 
 
 def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
@@ -146,4 +148,5 @@ def load_config(path: str | Path, kata_dir: str | Path = KATA_PREFIX) -> KataCon
         ),
         agent=agent,
         drop_ins=drop_ins,
+        kata_dir=Path(kata_dir),
     )
