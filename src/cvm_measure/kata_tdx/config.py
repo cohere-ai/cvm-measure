@@ -34,6 +34,8 @@ if sys.version_info >= (3, 11):
     import tomllib
 
 KATA_PREFIX = Path("/opt/kata")
+# Written by cohere-ai/kata-containers' assemble-host.sh into each host release.
+QEMU_BUILD_RECORD = KATA_PREFIX / "share/cohere/qemu-build.json"
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,7 @@ class KataConfig:
     extensions: tuple[Extension, ...]
     agent: dict[str, Any]
     drop_ins: tuple[Path, ...]
+    qemu_build_record: Path
 
 
 def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
@@ -146,4 +149,5 @@ def load_config(path: str | Path, kata_dir: str | Path = KATA_PREFIX) -> KataCon
         ),
         agent=agent,
         drop_ins=drop_ins,
+        qemu_build_record=host(str(QEMU_BUILD_RECORD)),
     )
