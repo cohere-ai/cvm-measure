@@ -1,15 +1,15 @@
 [hypervisor.qemu]
-kernel = "/opt/kata/share/kata-containers/guests/2c76f1b732e9e43db9be8262d949f20875b9583658223b709cc49cae7f0c5722/vmlinuz-nvidia-gpu.container"
-image = "/opt/kata/share/kata-containers/guests/2c76f1b732e9e43db9be8262d949f20875b9583658223b709cc49cae7f0c5722/kata-containers-nvidia.img"
+kernel = "/opt/kata/share/kata-containers/guests/94872f44626e15465926c7a56e54c0013031e6554cc60c68e38a3a6f6aa9ba5f/vmlinuz-nvidia-gpu.container"
+image = "/opt/kata/share/kata-containers/guests/94872f44626e15465926c7a56e54c0013031e6554cc60c68e38a3a6f6aa9ba5f/kata-containers-nvidia.img"
 kernel_params = "cgroup_no_v1=all pci=realloc pci=nocrs pci=assign-busses nvrc.smi.srs=1 agent.guest_components_rest_api=all agent.require_initdata=true"
-kernel_verity_params = "root_hash=b2b07425a89a18ba8cb5d06199f17cb4d841f325b736fe5ef836a0ea1a305650,salt=5d8292dbf2c56e51c39be3c2d7947bc9c4314f0e7e0f4fd9a5034e6b312eefcd,data_blocks=5632,data_block_size=4096,hash_block_size=4096"
+kernel_verity_params = "root_hash=4024451d934d25faf9a75b6718a544b3ffc04a7ff8ba6cd6400565e90715d9b1,salt=1a61e19930a1fb7d0a20c6cc67544e7b328f4adbf24ffe2fdb8d3f28dd302661,data_blocks=5632,data_block_size=4096,hash_block_size=4096"
 
 [[hypervisor.qemu.guest_extension_images]]
 name = "gpu"
-path = "/opt/kata/share/kata-containers/guests/2c76f1b732e9e43db9be8262d949f20875b9583658223b709cc49cae7f0c5722/kata-containers-nvidia-gpu-extension.img"
-verity_params = "root_hash=507ae1d370d09e13ed304468e1204ea105c0232268f04d00aeaf8d2a4df57464,salt=cdff7eb053f07dda1ad7ba166027c0894b5dee01bc156ea6f2cf2cf3a967346a,data_blocks=100352,data_block_size=4096,hash_block_size=4096"
+path = "/opt/kata/share/kata-containers/guests/94872f44626e15465926c7a56e54c0013031e6554cc60c68e38a3a6f6aa9ba5f/kata-containers-nvidia-gpu-extension.img"
+verity_params = "root_hash=04d3d4e8e5d2f3ac72aa3fe39d3fa9eac3124da851ec57c2d5cbd22c28694d17,salt=812cde2c7884ca18a816fc004fd19a2ee1f2e4b6da32e971adcc28bc2a7a03c0,data_blocks=100352,data_block_size=4096,hash_block_size=4096"
 
 [[hypervisor.qemu.guest_extension_images]]
 name = "coco"
-path = "/opt/kata/share/kata-containers/guests/2c76f1b732e9e43db9be8262d949f20875b9583658223b709cc49cae7f0c5722/kata-containers-coco-extension.img"
+path = "/opt/kata/share/kata-containers/guests/94872f44626e15465926c7a56e54c0013031e6554cc60c68e38a3a6f6aa9ba5f/kata-containers-coco-extension.img"
 verity_params = "root_hash=6dac4dd9559eedeb9acf8e3c80120f5f1db3304a19769ca676951b375ad9756a,salt=95e277a4976b9a6dde02fd86876659046dc66243c57123f70ed1e4373768cddc,data_blocks=32000,data_block_size=4096,hash_block_size=4096"
