@@ -24,7 +24,9 @@ by sha384.
 
 The shim is not read by this tool. The models follow runtime-rs at
 cohere-ai/kata-containers 389a3721, which kata-host-v4.4.0-cohere.2 builds
-unchanged; a shim change needs a live recheck.
+unchanged; a shim change needs a live recheck. kata-host-v4.4.0-cohere.3 changes
+only how the shim loads its configuration (per-pod guests) and has not been
+rechecked live.
 """
 
 from __future__ import annotations
@@ -39,6 +41,13 @@ QEMU: dict[str, str] = {
     ),
     "87cd1efca4cb901896e4aa6d679c2396536920a78c8851adc9672605736d3a2040f56045613e09838f9154f919e959db": (
         "cohere-ai/kata-containers kata-host-v4.4.0-cohere.2 "
+        "qemu-system-x86_64-tdx-experimental "
+        "(confidential-containers/qemu 98b060da, the gpu-tdx-20260430 branch)"
+    ),
+    # The QEMU build is not reproducible: -cohere.3 builds the same source with
+    # the same build files as -cohere.2, into a different binary.
+    "d2ab950a39b9f960f8feba5e820a95683302978e48315e440240659c737cfb5ca38bd8b3d903601910aeae5903ed6198": (
+        "cohere-ai/kata-containers kata-host-v4.4.0-cohere.3 "
         "qemu-system-x86_64-tdx-experimental "
         "(confidential-containers/qemu 98b060da, the gpu-tdx-20260430 branch)"
     ),

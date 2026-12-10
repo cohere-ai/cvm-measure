@@ -545,7 +545,9 @@ and TD quote of eight of those TDs, each quote cut to its header and TD report,
 and those tests always run: the quote matches the goldens, the CCEL replays to
 the quote, and every event matches. The kernel command line is also checked
 without artifacts, from the release's configuration and drop-ins and the
-rootfs's MBR in `tests/fixtures/kata-tdx/`.
+rootfs's MBR in `tests/fixtures/kata-tdx/`. A TD booted from the tagged releases
+themselves (2 GPUs, 51 vCPUs, 789248 MiB) matched the goldens' MRTD, RTMR[0],
+RTMR[1] and RTMR[2] in Integritee's end-to-end test; its quote is not committed.
 
 Tests that read release files skip unless `KATA_TDX_ROOT` points at the host
 release with its guest installed. `.github/scripts/fetch-kata-releases.sh <dir>`
