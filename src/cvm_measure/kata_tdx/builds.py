@@ -33,8 +33,8 @@ release's provenance before measuring it.
 The shim is not read by this tool. The models follow runtime-rs at
 cohere-ai/kata-containers 389a3721, which kata-host-v4.4.0-cohere.2 builds
 unchanged; a shim change needs a live recheck. kata-host-v4.4.0-cohere.3 changes
-only how the shim loads its configuration (per-pod guests) and has not been
-rechecked live.
+only how the shim loads its configuration (per-pod guests), and -cohere.4 builds
+the same shim source; neither has been rechecked live.
 """
 
 from __future__ import annotations
@@ -71,7 +71,7 @@ QEMU_SOURCES: dict[tuple[str, str, str], str] = {
         "90c3b68d502ade30b22a56d0f3b9e42fe1ddb42d9b19dded2922010c00c2cd98",
     ): (
         "confidential-containers/qemu 98b060da (gpu-tdx-20260430), built as in "
-        "cohere-ai/kata-containers kata-host-v4.4.0-cohere.2 and -cohere.3"
+        "cohere-ai/kata-containers kata-host-v4.4.0-cohere.2 to -cohere.4"
     ),
 }
 OVMF: dict[str, str] = {

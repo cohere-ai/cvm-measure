@@ -3,7 +3,8 @@ kernel = "/opt/kata/share/kata-containers/guests/vmlinuz-nvidia-gpu.container"
 image = "/opt/kata/share/kata-containers/guests/kata-containers-nvidia.img"
 tdx_quote_generation_service_socket_port = 4050
 qmp_connect_timeout_ms = 180000
-enable_annotations = ["^cc_init_data$"]
+enable_annotations = ["^cc_init_data$", "^guest_digest$"]
+guest_fetcher = ["/opt/kata/bin/kata-guest-fetch", "--config", "/opt/kata/share/defaults/kata-containers/runtimes/kata-qemu-nvidia-gpu-tdx-runtime-rs/kata-guest-fetch.json"]
 initdata = '''
 # Init-data for a pod that sets none. Every agent request is denied, so such a
 # pod never runs a container: a workload must bring init-data that its

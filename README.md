@@ -539,7 +539,7 @@ python -m pytest tests/ -v
 Tests that require CCEL binary fixtures are automatically skipped if the fixture files are not present in `tests/fixtures/ccel/`.
 
 The Kata TDX goldens are for `cohere-ai/kata-containers`'s
-`kata-host-v4.4.0-cohere.2` with `kata-guest-v4.4.0-cohere.1`, pinned by digest
+`kata-host-v4.4.0-cohere.4` with `kata-guest-v4.4.0-cohere.3`, pinned by digest
 in `tests/fixtures/golden/kata-tdx-oci-b200.json`. Their MRTD, MRCONFIGID and
 RTMR[0] were checked against live TDs on `oke-us-phx-1-cc-prod` running an
 earlier hand-built release that shares them; its own RTMR[1] and RTMR[2] inputs
@@ -548,9 +548,11 @@ and TD quote of eight of those TDs, each quote cut to its header and TD report,
 and those tests always run: the quote matches the goldens, the CCEL replays to
 the quote, and every event matches. The kernel command line is also checked
 without artifacts, from the release's configuration and drop-ins and the
-rootfs's MBR in `tests/fixtures/kata-tdx/`. A TD booted from the tagged releases
-themselves (2 GPUs, 51 vCPUs, 789248 MiB) matched the goldens' MRTD, RTMR[0],
-RTMR[1] and RTMR[2] in Integritee's end-to-end test; its quote is not committed.
+rootfs's MBR in `tests/fixtures/kata-tdx/`. A TD booted from the earlier tagged
+releases, `kata-host-v4.4.0-cohere.2` with `kata-guest-v4.4.0-cohere.1` (2 GPUs,
+51 vCPUs, 789248 MiB), matched their MRTD, RTMR[0], RTMR[1] and RTMR[2] in
+Integritee's end-to-end test; its quote is not committed. The current releases'
+RTMR[1] and RTMR[2] have not yet been compared with a TD booted from them.
 
 Tests that read release files skip unless `KATA_TDX_ROOT` points at the host
 release with its guest installed. `.github/scripts/fetch-kata-releases.sh <dir>`
