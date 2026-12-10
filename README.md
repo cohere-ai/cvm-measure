@@ -487,8 +487,11 @@ Azure SEV-SNP:
 Kata Containers on Intel TDX:
 
 - A QEMU or OVMF build other than the ones the models were checked against
-  (`kata_tdx/builds.py`, by sha384). QEMU is checked before it runs. Supporting
-  a new Kata release means adding its builds with goldens from a live TD.
+  (`kata_tdx/builds.py`). OVMF is identified by sha384; QEMU by sha384, or by
+  the binary, source and build files its host release records in
+  `share/cohere/qemu-build.json`. QEMU is checked before it runs. Supporting
+  a new OVMF, or a QEMU from new source or build files, means adding it with
+  goldens from a live TD.
 - An artifact path outside `/opt/kata`.
 - A Kata device layout that is not modelled: block device drivers other than
   virtio-scsi, a shared filesystem, extra bridges, PCIe switch ports, or GPUs

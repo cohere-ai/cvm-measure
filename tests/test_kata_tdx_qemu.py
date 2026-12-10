@@ -171,6 +171,79 @@ def test_unsupported_qemu_never_runs(
     assert not state.exists()
 
 
+class TestCheckQemu:
+    SOURCE = next(iter(builds.QEMU_SOURCES))
+    BINARY = "/opt/kata/bin/qemu-system-x86_64-tdx-experimental"
+
+    def _record(self, tmp_path: Path, **fields: Any) -> Path:
+        url, commit, build_files = self.SOURCE
+        data = {"binary": self.BINARY, "url": url, "ref": "gpu-tdx-20260430"}
+        data.update(commit=commit, build_files_sha256=build_files)
+        data.update(fields)
+        path = tmp_path / "qemu-build.json"
+        path.write_text(json.dumps(data))
+        return path
+
+    def _qemu(self, tmp_path: Path) -> Path:
+        path = tmp_path / "qemu"
+        path.write_bytes(b"a rebuild of a known source")
+        return path
+
+    def test_known_source_accepted(self, tmp_path: Path) -> None:
+        builds.check_qemu(self._qemu(tmp_path), self._record(tmp_path), self.BINARY)
+
+    def test_no_record(self, tmp_path: Path) -> None:
+        with pytest.raises(builds.UnsupportedBuild, match="no build record"):
+            builds.check_qemu(
+                self._qemu(tmp_path), tmp_path / "missing.json", self.BINARY
+            )
+
+    def test_other_binary(self, tmp_path: Path) -> None:
+        with pytest.raises(builds.UnsupportedBuild, match="not the configured"):
+            builds.check_qemu(
+                self._qemu(tmp_path),
+                self._record(tmp_path),
+                "/opt/kata/bin/qemu-system-x86_64",
+            )
+
+    @pytest.mark.parametrize("field", ["url", "commit", "build_files_sha256"])
+    def test_unknown_source(self, tmp_path: Path, field: str) -> None:
+        record = self._record(tmp_path, **{field: "changed"})
+        with pytest.raises(builds.UnsupportedBuild, match="unsupported QEMU build"):
+            builds.check_qemu(self._qemu(tmp_path), record, self.BINARY)
+
+    def test_ref_is_not_checked(self, tmp_path: Path) -> None:
+        record = self._record(tmp_path, ref="moved")
+        builds.check_qemu(self._qemu(tmp_path), record, self.BINARY)
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            "not json",
+            "[]",
+            '{"url": "u"}',
+            '{"url": "u", "commit": "c", "build_files_sha256": "b"}',
+            '{"binary": 0, "url": "u", "commit": "c", "build_files_sha256": "b"}',
+            '{"binary": "q", "url": 1, "commit": 2, "build_files_sha256": 3}',
+        ],
+    )
+    def test_unreadable_record(self, tmp_path: Path, content: str) -> None:
+        record = tmp_path / "qemu-build.json"
+        record.write_text(content)
+        with pytest.raises(
+            builds.UnsupportedBuild, match="unreadable QEMU build record"
+        ):
+            builds.check_qemu(self._qemu(tmp_path), record, self.BINARY)
+
+    @needs_tomllib
+    def test_record_resolved_under_kata_dir(self, tmp_path: Path) -> None:
+        cfg = _config(tmp_path)
+        assert cfg.qemu_build_record == (
+            tmp_path / "share" / "cohere" / "qemu-build.json"
+        )
+        assert cfg.qemu_configured == "/opt/kata/bin/qemu"
+
+
 @needs_tomllib
 class TestCompute:
     def test_unsupported_ovmf(self, tmp_path: Path) -> None:
