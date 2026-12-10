@@ -72,6 +72,7 @@ class KataConfig:
     agent: dict[str, Any]
     drop_ins: tuple[Path, ...]
     qemu_build_record: Path
+    qemu_configured: str
 
 
 def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
@@ -150,4 +151,5 @@ def load_config(path: str | Path, kata_dir: str | Path = KATA_PREFIX) -> KataCon
         agent=agent,
         drop_ins=drop_ins,
         qemu_build_record=host(str(QEMU_BUILD_RECORD)),
+        qemu_configured=hv["path"],
     )

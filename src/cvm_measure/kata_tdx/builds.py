@@ -24,8 +24,9 @@ by sha384.
 
 QEMU builds are not reproducible, so a host release that rebuilds an unchanged
 QEMU gets a new sha384. Host releases from cohere-ai/kata-containers therefore
-also record QEMU's source and build files in ``share/cohere/qemu-build.json``,
-and a QEMU whose record is in ``QEMU_SOURCES`` is accepted under any sha384.
+also record QEMU's binary, source and build files in
+``share/cohere/qemu-build.json``, and the configured QEMU is accepted under any
+sha384 if the record names it and its source is in ``QEMU_SOURCES``.
 The record is only as trustworthy as the tree it sits in: verify the host
 release's provenance before measuring it.
 
@@ -101,30 +102,41 @@ def _check(path: Path, supported: dict[str, str], what: str) -> None:
         )
 
 
-def _recorded_source(record: Path) -> tuple[str, str, str]:
+def _recorded_build(record: Path) -> tuple[str, tuple[str, str, str]]:
     try:
         data = json.loads(record.read_text())
+        binary = data["binary"]
         source = (data["url"], data["commit"], data["build_files_sha256"])
     except (OSError, ValueError, KeyError, TypeError) as e:
         raise UnsupportedBuild(f"unreadable QEMU build record {record}: {e}") from e
-    if not all(isinstance(v, str) for v in source):
+    if not all(isinstance(v, str) for v in (binary, *source)):
         raise UnsupportedBuild(
             f"unreadable QEMU build record {record}: non-string field"
         )
-    return source
+    return binary, source
 
 
-def check_qemu(path: Path, record: Path | None = None) -> None:
-    """Accept QEMU by its sha384, or else by the source ``record`` names."""
+def check_qemu(path: Path, record: Path, configured: str) -> None:
+    """Accept QEMU by its sha384, or else by ``record``.
+
+    ``configured`` is QEMU's path as the Kata configuration names it, and
+    ``path`` where it resolves. The record describes one binary, so it accepts
+    no other QEMU in the tree.
+    """
     digest = _sha384(path)
     if digest in QEMU:
         return
-    if record is None or not record.exists():
+    if not record.exists():
         raise UnsupportedBuild(
             f"unsupported QEMU build {path} (sha384 {digest}) and no build "
             "record; update cvm-measure with goldens for it"
         )
-    source = _recorded_source(record)
+    binary, source = _recorded_build(record)
+    if binary != configured:
+        raise UnsupportedBuild(
+            f"unsupported QEMU build {path}: {record} describes {binary}, "
+            f"not the configured {configured}"
+        )
     if source not in QEMU_SOURCES:
         url, commit, build_files = source
         raise UnsupportedBuild(
