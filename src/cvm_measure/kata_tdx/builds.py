@@ -34,7 +34,8 @@ The shim is not read by this tool. The models follow runtime-rs at
 cohere-ai/kata-containers 389a3721, which kata-host-v4.4.0-cohere.2 builds
 unchanged; a shim change needs a live recheck. kata-host-v4.4.0-cohere.3 changes
 only how the shim loads its configuration (per-pod guests), and -cohere.4 builds
-the same shim source; neither has been rechecked live.
+the same shim source. TDs on -cohere.4 matched MRTD and RTMR[0] for 1, 2, 4
+and 8 GPUs; -cohere.3 has not been rechecked live.
 """
 
 from __future__ import annotations
