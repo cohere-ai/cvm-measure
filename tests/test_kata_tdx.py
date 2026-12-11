@@ -21,9 +21,13 @@ the golden is the tagged host and guest releases. The live tests, the RTMR[1]
 and RTMR[2] recipes, and the command line from ``fixtures/kata-tdx``'s
 configuration and drop-ins need no artifacts.
 
+Every guest in the golden's ``guests`` is checked against the same host: tests
+that build a Kata configuration run once per guest, from the host's
+``fixtures/kata-tdx/config.d`` and the guest's ``fixtures/kata-tdx/guests/<name>``.
+
 Tests that read Kata release artifacts need KATA_TDX_ROOT set to a directory
-holding the golden's host release with its guest installed, as a node has them
-(the ``opt/kata`` tree). Tests that run its QEMU need a
+holding the golden's host release with every guest installed, as
+``.github/scripts/fetch-kata-releases.sh`` builds it (the ``opt/kata`` tree). Tests that run its QEMU need a
 linux/amd64 host, or KATA_TDX_QEMU_WRAPPER set to a command prefix that runs
 the binary at the same path, for example
 ``docker run --rm -i --platform linux/amd64 -v /data/kata:/data/kata:ro ubuntu:24.04``.
@@ -57,10 +61,12 @@ REPO = Path(__file__).parent.parent
 PLATFORM = REPO / "platforms" / "oci-bm-gpu-b200-emr-c06f2.json"
 GOLDEN = json.loads((FIXTURES_DIR / "golden" / "kata-tdx-oci-b200.json").read_text())
 SHAPES = GOLDEN["shapes"]
+GUESTS = GOLDEN["guests"]
 LIVE_RELEASE = GOLDEN["live"]
 LIVE = FIXTURES_DIR / "kata-tdx" / "live"
 CAPTURES = json.loads((LIVE / "captures.json").read_text())
-ROOTFS_MBR = FIXTURES_DIR / "kata-tdx" / "rootfs-mbr.bin"
+GUEST_FIXTURES = FIXTURES_DIR / "kata-tdx" / "guests"
+GUEST_DROP_IN = "60-cohere-guest.toml"
 # TD report offsets after the 48-byte quote header (TDX DCAP quote v4).
 _QUOTE_HEADER = 48
 _TD_REPORT = {"mrtd": 136, "mrconfigid": 184, "rtmr0": 328, "rtmr1": 376, "rtmr2": 424}
@@ -68,11 +74,6 @@ RUNTIME_DIR = "opt/kata/share/defaults/kata-containers/runtimes/kata-qemu-nvidia
 RELEASE_CONFIG = "configuration-kata-qemu-nvidia-gpu-tdx-runtime-rs.toml"
 OVMF = "opt/kata/share/ovmf/OVMF.inteltdx.fd"
 QEMU = "opt/kata/bin/qemu-system-x86_64-tdx-experimental"
-KERNEL = next(
-    p
-    for p in GOLDEN["artifacts_sha384"]
-    if p.startswith("opt/kata/share/kata-containers/guests/")
-)
 B200_HOLE64_END = {
     0: 0x3840_0002_0000,
     1: 0x3880_0002_0000,
@@ -88,6 +89,16 @@ needs_tomllib = pytest.mark.skipif(
 
 def _shape_id(shape: dict[str, Any]) -> str:
     return f"{shape['gpus']}gpu-{shape['vcpus']}cpu"
+
+
+def _guest_id(guest: dict[str, Any]) -> str:
+    return str(guest["name"])
+
+
+def _guest_artifacts(guest: dict[str, Any]) -> dict[str, str]:
+    (kernel,) = guest["artifacts_sha384"]
+    assert kernel.startswith("opt/kata/share/kata-containers/guests/")
+    return dict(guest["artifacts_sha384"])
 
 
 def _capture_id(capture: dict[str, Any]) -> str:
@@ -112,20 +123,19 @@ def platform() -> Platform:
     return load_platform(PLATFORM)
 
 
-def _matches_golden(root: Path, rel: str) -> bool:
-    digest = GOLDEN["artifacts_sha384"][rel]
-    return hashlib.sha384((root / rel).read_bytes()).hexdigest() == digest
-
-
 @pytest.fixture(scope="module")
 def kata_root() -> Path:
-    """The host release with its guest: OVMF, QEMU and the kernel."""
+    """The host release with every guest: OVMF, QEMU and each guest's kernel."""
     root = os.environ.get("KATA_TDX_ROOT", "")
     if not root:
         pytest.skip("KATA_TDX_ROOT is not set")
     path = Path(root)
-    for rel in (OVMF, QEMU, KERNEL):
-        if not _matches_golden(path, rel):
+    artifacts = dict(GOLDEN["artifacts_sha384"])
+    assert set(artifacts) == {OVMF, QEMU}
+    for guest in GUESTS:
+        artifacts.update(_guest_artifacts(guest))
+    for rel, digest in artifacts.items():
+        if hashlib.sha384((path / rel).read_bytes()).hexdigest() != digest:
             pytest.fail(
                 f"{path / rel} is not the artifact the golden values were measured with"
             )
@@ -140,15 +150,36 @@ def qemu_wrapper() -> list[str]:
     return wrapper
 
 
+@pytest.fixture(scope="module", params=GUESTS, ids=_guest_id)
+def guest(request: pytest.FixtureRequest) -> dict[str, Any]:
+    return dict(request.param)
+
+
 @pytest.fixture(scope="module")
-def kata_config(tmp_path_factory: pytest.TempPathFactory) -> Path:
+def kata_config(
+    guest: dict[str, Any], tmp_path_factory: pytest.TempPathFactory
+) -> Path:
+    """The host's configuration and drop-ins, plus the guest's drop-in."""
     if sys.version_info < (3, 11):
         pytest.skip("tomllib needs Python 3.11")
     cfg_dir = tmp_path_factory.mktemp("kata-config")
     config = cfg_dir / RELEASE_CONFIG
     shutil.copy(FIXTURES_DIR / "kata-tdx" / RELEASE_CONFIG, config)
     shutil.copytree(FIXTURES_DIR / "kata-tdx" / "config.d", cfg_dir / "config.d")
+    assert not (cfg_dir / "config.d" / GUEST_DROP_IN).exists()
+    shutil.copy(GUEST_FIXTURES / guest["name"] / GUEST_DROP_IN, cfg_dir / "config.d")
     return config
+
+
+def test_guest_fixtures_match_golden() -> None:
+    assert sorted(p.name for p in GUEST_FIXTURES.iterdir()) == sorted(
+        g["name"] for g in GUESTS
+    )
+    for g in GUESTS:
+        assert sorted(p.name for p in (GUEST_FIXTURES / g["name"]).iterdir()) == [
+            GUEST_DROP_IN,
+            "rootfs-mbr.bin",
+        ]
 
 
 # -- No artifacts needed ---------------------------------------------------------
@@ -205,13 +236,17 @@ def test_golden_mrconfigid() -> None:
     assert compute_digest(initdata).hex() == GOLDEN["mrconfigid"]
 
 
-@pytest.mark.parametrize("release", [GOLDEN, LIVE_RELEASE], ids=["release", "live"])
+@pytest.mark.parametrize(
+    "release", [*GUESTS, LIVE_RELEASE], ids=[*map(_guest_id, GUESTS), "live"]
+)
 def test_golden_rtmr1_recipe(release: dict[str, Any]) -> None:
     kernel = bytes.fromhex(release["kernel_pe_sha384"])
     assert replay_digests(rtmr1_digests(kernel)).hex() == release["rtmr1"]
 
 
-@pytest.mark.parametrize("release", [GOLDEN, LIVE_RELEASE], ids=["release", "live"])
+@pytest.mark.parametrize(
+    "release", [*GUESTS, LIVE_RELEASE], ids=[*map(_guest_id, GUESTS), "live"]
+)
 def test_golden_rtmr2_recipe(release: dict[str, Any]) -> None:
     assert replay_digests(rtmr2_digests(release["cmdline"])).hex() == release["rtmr2"]
 
@@ -404,36 +439,48 @@ def test_rtmr0_events_match_live_ccel(
     assert [d.hex() for d in digests] == _sha384_events(_ccel(capture), 0)
 
 
-def test_cmdline_from_release_config(kata_config: Path, tmp_path: Path) -> None:
+def test_cmdline_from_release_config(
+    guest: dict[str, Any], kata_config: Path, tmp_path: Path
+) -> None:
     """RTMR[2] from the release configuration and drop-ins, with the rootfs's MBR."""
     from cvm_measure.kata_tdx.cmdline import kernel_cmdline
     from cvm_measure.kata_tdx.config import load_config
 
     cfg = load_config(kata_config, kata_dir=tmp_path)
     cfg.image.parent.mkdir(parents=True)
-    cfg.image.write_bytes(ROOTFS_MBR.read_bytes())
-    assert kernel_cmdline(cfg) == GOLDEN["cmdline"]
+    cfg.image.write_bytes(
+        (GUEST_FIXTURES / guest["name"] / "rootfs-mbr.bin").read_bytes()
+    )
+    assert kernel_cmdline(cfg) == guest["cmdline"]
 
 
-def test_release_matches_fixtures(kata_config: Path, kata_root: Path) -> None:
+def test_release_matches_fixtures(
+    guest: dict[str, Any], kata_config: Path, kata_root: Path
+) -> None:
     from cvm_measure.kata_tdx.config import load_config
     from cvm_measure.tdx.pe import pe_authenticode_digest
 
     runtime = kata_root / RUNTIME_DIR
+    fixtures = FIXTURES_DIR / "kata-tdx"
     assert kata_config.read_bytes() == (runtime / RELEASE_CONFIG).read_bytes()
-    drop_ins = sorted(p.name for p in (runtime / "config.d").iterdir())
-    assert drop_ins == sorted(
-        p.name for p in (kata_config.parent / "config.d").iterdir()
-    )
-    for name in drop_ins:
-        assert (kata_config.parent / "config.d" / name).read_bytes() == (
+    host_drop_ins = sorted(p.name for p in (runtime / "config.d").iterdir())
+    assert host_drop_ins == sorted(p.name for p in (fixtures / "config.d").iterdir())
+    for name in host_drop_ins:
+        assert (fixtures / "config.d" / name).read_bytes() == (
             runtime / "config.d" / name
         ).read_bytes()
+    assert (GUEST_FIXTURES / guest["name"] / GUEST_DROP_IN).read_bytes() == (
+        kata_root / "guests" / guest["name"] / GUEST_DROP_IN
+    ).read_bytes()
     cfg = load_config(kata_config, kata_dir=kata_root / "opt/kata")
+    assert f"opt/kata/{cfg.kernel.relative_to(kata_root / 'opt/kata')}" in (
+        _guest_artifacts(guest)
+    )
     kernel = pe_authenticode_digest(cfg.kernel.read_bytes(), "sha384")
-    assert kernel.hex() == GOLDEN["kernel_pe_sha384"]
+    assert kernel.hex() == guest["kernel_pe_sha384"]
+    mbr = (GUEST_FIXTURES / guest["name"] / "rootfs-mbr.bin").read_bytes()
     with cfg.image.open("rb") as f:
-        assert f.read(512)[440:] == ROOTFS_MBR.read_bytes()[440:]
+        assert f.read(512)[440:] == mbr[440:]
 
 
 # Memory on both sides of q35's 2.75 GiB lowmem rule, and past one 2 TiB SMBIOS DIMM.
@@ -485,6 +532,7 @@ def test_smbios_30_entry_point_unmodelled(
 @pytest.mark.parametrize("shape", SHAPES, ids=_shape_id)
 def test_registers(
     shape: dict[str, Any],
+    guest: dict[str, Any],
     kata_config: Path,
     kata_root: Path,
     platform: Platform,
@@ -504,8 +552,8 @@ def test_registers(
         "mrtd": GOLDEN["mrtd"],
         "mrconfigid": GOLDEN["mrconfigid"],
         "rtmr0": shape["rtmr0"],
-        "rtmr1": GOLDEN["rtmr1"],
-        "rtmr2": GOLDEN["rtmr2"],
+        "rtmr1": guest["rtmr1"],
+        "rtmr2": guest["rtmr2"],
         "rtmr3": "00" * 48,
     }
 
