@@ -560,8 +560,8 @@ releases, `kata-host-v4.4.0-cohere.2` with `kata-guest-v4.4.0-cohere.1` (2 GPUs,
 Integritee's end-to-end test; its quote is not committed. TDs booted from
 `kata-guest-v4.4.0-cohere.4` with 1, 2, 4 and 8 GPUs matched MRTD, RTMR[1],
 RTMR[2] and their shape's RTMR[0] in Intel Trust Authority tokens; their quotes
-are not committed either. `kata-guest-v4.4.0-cohere.3`'s RTMR[1] and RTMR[2]
-are computed only.
+are not committed either. TDs booted from `kata-guest-v4.4.0-cohere.3` with 1,
+2 and 4 GPUs matched the same registers in Trustee tokens, also uncommitted.
 
 Tests that read release files skip unless `KATA_TDX_ROOT` points at the host
 release with every guest installed. `.github/scripts/fetch-kata-releases.sh <dir>`
