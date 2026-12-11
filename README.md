@@ -539,33 +539,41 @@ python -m pytest tests/ -v
 Tests that require CCEL binary fixtures are automatically skipped if the fixture files are not present in `tests/fixtures/ccel/`.
 
 The Kata TDX goldens are for `cohere-ai/kata-containers`'s
-`kata-host-v4.4.0-cohere.4` with `kata-guest-v4.4.0-cohere.4`, pinned by digest
-in `tests/fixtures/golden/kata-tdx-oci-b200.json`. Their MRTD, MRCONFIGID and
-RTMR[0] were checked against live TDs on `oke-us-phx-1-cc-prod` running an
+`kata-host-v4.4.0-cohere.4` with each guest release in the golden's `guests`,
+pinned by digest in `tests/fixtures/golden/kata-tdx-oci-b200.json`: today
+`kata-guest-v4.4.0-cohere.3` (NVIDIA driver 620.70.06, the host image's default)
+and `kata-guest-v4.4.0-cohere.4` (595.91.07, which a pod boots by naming its
+digest). MRTD, MRCONFIGID and every shape's RTMR[0] are the host's and the same
+for every guest; RTMR[1], RTMR[2] and the NVIDIA driver are each guest's, so a
+policy that accepts either guest pins the host values once and each guest's
+pair. MRTD, MRCONFIGID and RTMR[0] were checked against live TDs on `oke-us-phx-1-cc-prod` running an
 earlier hand-built release that shares them; its own RTMR[1] and RTMR[2] inputs
 are the golden's `live` values. `tests/fixtures/kata-tdx/live/` holds the CCEL
 and TD quote of eight of those TDs, each quote cut to its header and TD report,
 and those tests always run: the quote matches the goldens, the CCEL replays to
-the quote, and every event matches. The kernel command line is also checked
-without artifacts, from the release's configuration and drop-ins and the
-rootfs's MBR in `tests/fixtures/kata-tdx/`. A TD booted from the earlier tagged
+the quote, and every event matches. Each guest's kernel command line is also
+checked without artifacts, from the host's configuration and drop-ins in
+`tests/fixtures/kata-tdx/` and the guest's drop-in and rootfs MBR in
+`tests/fixtures/kata-tdx/guests/<name>/`. A TD booted from the earlier tagged
 releases, `kata-host-v4.4.0-cohere.2` with `kata-guest-v4.4.0-cohere.1` (2 GPUs,
 51 vCPUs, 789248 MiB), matched their MRTD, RTMR[0], RTMR[1] and RTMR[2] in
-Integritee's end-to-end test; its quote is not committed. TDs booted from the
-current releases with 1, 2, 4 and 8 GPUs matched MRTD, RTMR[1], RTMR[2] and
-their shape's RTMR[0] in Intel Trust Authority tokens; their quotes are not
-committed either.
+Integritee's end-to-end test; its quote is not committed. TDs booted from
+`kata-guest-v4.4.0-cohere.4` with 1, 2, 4 and 8 GPUs matched MRTD, RTMR[1],
+RTMR[2] and their shape's RTMR[0] in Intel Trust Authority tokens; their quotes
+are not committed either. `kata-guest-v4.4.0-cohere.3`'s RTMR[1] and RTMR[2]
+are computed only.
 
 Tests that read release files skip unless `KATA_TDX_ROOT` points at the host
-release with its guest installed. `.github/scripts/fetch-kata-releases.sh <dir>`
+release with every guest installed. `.github/scripts/fetch-kata-releases.sh <dir>`
 builds that tree from ghcr.io, and CI runs it, which computes every register for
-all 15 golden shapes. Tests that run Kata's QEMU need linux/amd64 or
+all 15 golden shapes with each guest. Tests that run Kata's QEMU need linux/amd64 or
 `KATA_TDX_QEMU_WRAPPER`, a command prefix like `--qemu-wrapper`.
 
-A new guest release needs no code change: pin it in the golden file, update the
-kernel path in `artifacts_sha384` and the RTMR[1], RTMR[2], `kernel_pe_sha384`
-and `cmdline` values, and run the script with `--refresh-fixtures` to replace
-the copied configuration, drop-ins and MBR. A new QEMU, OVMF or shim does, with
+A new guest release needs no code change: add it to `guests` with its release
+digest, NVIDIA driver, kernel path and hash, RTMR[1], RTMR[2],
+`kernel_pe_sha384` and `cmdline`, and run the script with `--refresh-fixtures`
+to copy its drop-in and MBR. Remove a guest from `guests`, and its fixture
+directory, once no pod boots it. A new QEMU, OVMF or shim does, with
 a live recheck: the models are ported from the QEMU and OVMF builds listed in
 `src/cvm_measure/kata_tdx/builds.py`, which refuses any other, and from the
 runtime-rs commit named there.
