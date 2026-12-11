@@ -93,7 +93,15 @@ jq -r '.guests[] | [.name, .release, .nvidia_driver] | @tsv' "${golden}" |
 			cp "${dest}/guests/${name}/${drop_in}" "${fixtures}/guests/${name}/"
 			head -c 512 "${dest}${install_dir}/kata-containers-nvidia.img" > "${fixtures}/guests/${name}/rootfs-mbr.bin"
 		fi
-		echo "${runtime} ${config_d}" > "${work}/runtime"
+		if [[ -e "${work}/runtime" ]]; then
+			read -r first_runtime first_config_d < "${work}/runtime"
+			[[ "${runtime} ${config_d}" == "${first_runtime} ${first_config_d}" ]] || {
+				echo "${name}: guest.json: runtime ${runtime} and config_d ${config_d}, other guests have ${first_runtime} and ${first_config_d}" >&2
+				exit 1
+			}
+		else
+			echo "${runtime} ${config_d}" > "${work}/runtime"
+		fi
 	done
 
 if "${refresh}"; then
